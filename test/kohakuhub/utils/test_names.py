@@ -43,3 +43,36 @@ def test_repo_name_problem_accepts_what_the_hub_accepts(name):
 )
 def test_repo_name_problem_says_what_is_wrong(name, why):
     assert why in repo_name_problem(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["owner", "Kohaku-Test_1", "a.b", "x" * 96],
+)
+def test_account_name_problem_accepts_an_ordinary_account_name(name):
+    from kohakuhub.utils.names import account_name_problem
+
+    assert account_name_problem(name) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "alice/../victim",  # a slash and dot segments: the browser walks to another account's path (CC-SEC-04)
+        "alice/victim",
+        "alice\\victim",
+        "..",
+        ".",
+        "a..b",
+        "a--b",
+        "-a",
+        "a.",
+        "x.git",
+        "name with space",
+        "x" * 97,
+    ],
+)
+def test_account_name_problem_refuses_a_name_that_is_not_one_plain_segment(name):
+    from kohakuhub.utils.names import account_name_problem
+
+    assert account_name_problem(name) is not None
