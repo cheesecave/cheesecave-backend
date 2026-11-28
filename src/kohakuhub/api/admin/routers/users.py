@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from kohakuhub.db import Repository, User, db
 from kohakuhub.db_operations import create_user, delete_user
 from kohakuhub.logger import get_logger
+from kohakuhub.utils.names import account_name_problem
 from kohakuhub.usage import namespace_usage
 from kohakuhub.api.admin.utils import verify_admin_token
 from kohakuhub.config import cfg
@@ -192,6 +193,11 @@ async def create_user_admin(
     password_hash = bcrypt.hashpw(request.password.encode(), bcrypt.gensalt()).decode()
 
     # Check if user already exists and create atomically
+    if problem := account_name_problem(request.username):
+        raise HTTPException(
+            400, detail={"error": f"Username '{request.username}' is not allowed: {problem}"}
+        )
+
     with db.atomic():
         existing_username = User.get_or_none(User.username == request.username)
         if existing_username:

@@ -21,7 +21,7 @@ from kohakuhub.logger import get_logger
 from kohakuhub.api.fallback import with_user_fallback
 from kohakuhub.api.validation import RESERVED_NAMES
 from kohakuhub.auth.dependencies import get_current_user
-from kohakuhub.utils.names import normalize_name
+from kohakuhub.utils.names import account_name_problem, normalize_name
 
 # Error messages
 _ERR_ORG_NOT_FOUND = "Organization not found"
@@ -72,6 +72,11 @@ async def create_organization_endpoint(
     payload: CreateOrganizationPayload, user: User = Depends(get_current_user)
 ):
     """Create a new organization with default quotas."""
+
+    if problem := account_name_problem(payload.name):
+        raise HTTPException(
+            400, detail=f"Organization name '{payload.name}' is not allowed: {problem}"
+        )
 
     # Check if organization name is reserved
     if (

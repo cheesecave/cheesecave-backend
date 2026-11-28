@@ -41,7 +41,7 @@ from kohakuhub.auth.utils import (
     hash_token,
     verify_password,
 )
-from kohakuhub.utils.names import normalize_name
+from kohakuhub.utils.names import account_name_problem, normalize_name
 from kohakuhub.utils.datetime_utils import safe_isoformat
 from kohakuhub.password_policy import Password
 from kohakuhub.password_reset import find_valid, claim, iso, revoke_links
@@ -119,6 +119,9 @@ async def register(req: RegisterRequest, invitation_token: str | None = None):
             raise HTTPException(400, detail=error_msg)
 
     logger.info(f"Registration attempt for username: {req.username}")
+
+    if problem := account_name_problem(req.username):
+        raise HTTPException(400, detail=f"Username '{req.username}' is not allowed: {problem}")
 
     # Check if username is reserved
     if (

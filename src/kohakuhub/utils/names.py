@@ -31,6 +31,16 @@ def normalize_name(name: str) -> str:
 _REPO_NAME = re.compile(r"\w(?:[\w.-]{0,94}\w)?", re.ASCII)
 
 
+def account_name_problem(name: str) -> str | None:
+    """What is wrong with ``name`` as a username or organization name, or ``None`` when it is fine.
+
+    The same rule as a repository name: one plain segment. A slash, a backslash or dot segments
+    would let a browser send an administrator's action on this account to another account's path
+    (CC-SEC-04), so they are refused wherever an account is created.
+    """
+    return repo_name_problem(name)
+
+
 def repo_name_problem(name: str) -> str | None:
     """What is wrong with ``name`` as a repository name, or ``None`` when the Hub would take it.
 
