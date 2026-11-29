@@ -83,7 +83,8 @@ async def test_select_star_does_not_return_credential_columns_in_clear(admin_cli
         json={"sql": 'SELECT * FROM "user" ORDER BY id LIMIT 5'},
     )
     if response.status_code == 400:
-        assert "permission denied" in response.json()["detail"]["error"].lower()
+        error = response.json()["detail"]["error"].lower()
+        assert "permission denied" in error or "prohibited" in error  # PostgreSQL grants, SQLite authorizer
         return
     assert response.status_code == 200
     payload = response.json()
