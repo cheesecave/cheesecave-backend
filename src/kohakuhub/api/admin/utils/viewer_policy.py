@@ -72,3 +72,33 @@ def viewer_role_sql(role: str, cursor) -> str:
     ]
     lines += grant_statements(role, grouped.items())
     return "\n".join(lines)
+
+
+# Functions a viewer query may call on SQLite. Everything else (load_extension, the fileio and dbstat helpers, ...) is
+# refused by the authorizer.
+ALLOWED_SQLITE_FUNCTIONS = frozenset(
+    {
+        "abs", "avg", "coalesce", "count", "date", "datetime", "format", "group_concat", "hex", "ifnull", "instr",
+        "julianday", "length", "like", "lower", "ltrim", "max", "min", "nullif", "printf", "quote", "replace", "round",
+        "rtrim", "strftime", "substr", "substring", "sum", "time", "total", "trim", "typeof", "upper", "glob",
+        "unixepoch", "iif", "cast",
+    }
+)
+
+
+def application_tables() -> frozenset:
+    """The tables of the application's models (the only tables the viewer reads on SQLite)."""
+    from kohakuhub.db import BaseModel
+
+    return frozenset(model._meta.table_name for model in BaseModel.__subclasses__())
+
+
+# Predefined PostgreSQL roles that let a role read or write beyond its grants. A viewer role holding any of them is
+# refused: the column policy does not bind them.
+PRIVILEGED_PREDEFINED_ROLES = (
+    "pg_read_all_data",
+    "pg_write_all_data",
+    "pg_read_server_files",
+    "pg_write_server_files",
+    "pg_execute_server_program",
+)
