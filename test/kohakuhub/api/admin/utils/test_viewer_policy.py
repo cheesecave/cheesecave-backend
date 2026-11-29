@@ -51,3 +51,15 @@ def test_the_grants_name_only_readable_columns():
     assert "password_hash" not in text
     assert "token_hash" not in text
     assert 'ON "token"' not in text
+
+
+def test_the_sqlite_authorizer_refuses_every_action_it_does_not_name():
+    """Fail closed: a PRAGMA, ATTACH or write action is refused by the authorizer itself, whatever reaches it (CC-SEC-03)."""
+    import sqlite3
+
+    from kohakuhub.api.admin.utils.viewer import _sqlite_authorizer
+
+    assert _sqlite_authorizer(sqlite3.SQLITE_PRAGMA, "table_info", "user", None, None) == sqlite3.SQLITE_DENY
+    assert _sqlite_authorizer(sqlite3.SQLITE_ATTACH, "/tmp/other.db", None, None, None) == sqlite3.SQLITE_DENY
+    assert _sqlite_authorizer(sqlite3.SQLITE_INSERT, "user", None, None, None) == sqlite3.SQLITE_DENY
+    assert _sqlite_authorizer(sqlite3.SQLITE_SELECT, None, None, None, None) == sqlite3.SQLITE_OK
