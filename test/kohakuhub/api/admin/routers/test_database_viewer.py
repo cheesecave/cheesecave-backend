@@ -6,24 +6,20 @@ import time
 
 import pytest
 
-from kohakuhub.config import cfg
 from test.kohakuhub.support.db import postgres_configured
+from test.kohakuhub.support.viewer import configure_viewer, running_settings
 
 needs_postgres = pytest.mark.skipif(not postgres_configured(), reason="the viewer role is a PostgreSQL role")
 
 
 @pytest.fixture
 def viewer_role(monkeypatch):
-    """Create the viewer's role with the grants from the policy and point the viewer at it."""
-    from test.kohakuhub.support.viewer import create_viewer_role
-
-    url = create_viewer_role()
-    monkeypatch.setattr(cfg.app, "database_viewer_url", url)
-    return url
+    """The viewer's role with the grants from the policy, the viewer pointed at it."""
+    return configure_viewer(monkeypatch)
 
 
 async def test_without_a_viewer_role_the_viewer_answers_503(admin_client, monkeypatch):
-    monkeypatch.setattr(cfg.app, "database_viewer_url", None)
+    monkeypatch.setattr(running_settings().app, "database_viewer_url", None)
 
     response = await admin_client.post("/admin/api/database/query", json={"sql": "SELECT 1"})
 
@@ -94,7 +90,7 @@ async def test_a_long_query_is_stopped_by_the_timeout(admin_client, viewer_role)
 async def test_the_superuser_role_is_refused(admin_client, monkeypatch):
     from test.kohakuhub.support.viewer import superuser_url
 
-    monkeypatch.setattr(cfg.app, "database_viewer_url", superuser_url())
+    monkeypatch.setattr(running_settings().app, "database_viewer_url", superuser_url())
 
     response = await admin_client.post("/admin/api/database/query", json={"sql": "SELECT 1"})
 
@@ -109,3 +105,20 @@ async def test_the_shipped_templates_run_on_postgres(admin_client, viewer_role):
     for template in templates:
         response = await admin_client.post("/admin/api/database/query", json={"sql": template["sql"]})
         assert response.status_code == 200, (template["name"], response.text)
+
+
+async def test_on_sqlite_the_viewer_cannot_read_a_credential_column_or_write(admin_client, monkeypatch):
+    """SQLite has no column grants: the viewer's own authorizer applies the same policy (CC-SEC-03)."""
+    if postgres_configured():
+        pytest.skip("SQLite viewer case")
+    configure_viewer(monkeypatch)
+
+    refused = await admin_client.post("/admin/api/database/query", json={"sql": "SELECT password_hash FROM \"user\""})
+    assert refused.status_code == 400
+    token_read = await admin_client.post("/admin/api/database/query", json={"sql": "SELECT token_hash FROM token"})
+    assert token_read.status_code == 400
+    write = await admin_client.post(
+        "/admin/api/database/query",
+        json={"sql": "WITH changed AS (UPDATE \"user\" SET bio = 'x' RETURNING username) SELECT * FROM changed"},
+    )
+    assert write.status_code == 400

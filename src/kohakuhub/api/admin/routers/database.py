@@ -22,6 +22,7 @@ from kohakuhub.api.admin.utils.validation import (
     CREDENTIAL_NAMES,
     validate_readonly_sql,
 )
+from kohakuhub.api.admin.utils.viewer import ViewerUnavailable, run_viewer_query
 
 logger = get_logger("ADMIN")
 router = APIRouter()
@@ -142,12 +143,8 @@ async def execute_database_query(
     logger.info(f"Admin executing database query: {sql[:100]}...")
 
     try:
-        # Execute query with row limit
-        cursor = db.execute_sql(sql)
-        rows = cursor.fetchmany(1000)  # Hard limit: 1000 rows max
-
-        # Get column names
-        columns = [desc[0] for desc in cursor.description] if cursor.description else []
+        # The viewer's own read-only role, a read-only transaction and a timeout (viewer.py); 1000 rows at most
+        columns, rows = run_viewer_query(sql)
 
         # Convert rows to list of dicts
         results = []
@@ -190,6 +187,8 @@ async def execute_database_query(
             "truncated": len(results) == 1000,
         }
 
+    except ViewerUnavailable as e:
+        raise HTTPException(503, detail={"error": e.message})
     except Exception as e:
         logger.error(f"Database query failed: {e}")
         raise HTTPException(

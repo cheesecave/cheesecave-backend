@@ -22,8 +22,9 @@ def create_viewer_role() -> str:
     admin.autocommit = True
     try:
         cursor = admin.cursor()
-        cursor.execute(f'DROP OWNED BY "{VIEWER_ROLE}"') if _role_exists(cursor) else None
-        cursor.execute(f'DROP ROLE IF EXISTS "{VIEWER_ROLE}"')
+        if _role_exists(cursor):
+            cursor.execute(f'DROP OWNED BY "{VIEWER_ROLE}"')
+            cursor.execute(f'DROP ROLE "{VIEWER_ROLE}"')
         cursor.execute(f"CREATE ROLE \"{VIEWER_ROLE}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{password}'")
         cursor.execute(viewer_role_sql(VIEWER_ROLE, cursor))
     finally:
@@ -36,3 +37,21 @@ def create_viewer_role() -> str:
 def _role_exists(cursor) -> bool:
     cursor.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (VIEWER_ROLE,))
     return cursor.fetchone() is not None
+
+
+def running_settings():
+    """The configuration of the running application (the test bootstrap reloads kohakuhub modules)."""
+    import sys
+
+    return sys.modules["kohakuhub.config"].cfg
+
+
+def configure_viewer(monkeypatch) -> str:
+    """Point the viewer at a read-only role (PostgreSQL) or at the test's SQLite file (SQLite). Returns the URL."""
+    settings = running_settings()
+    if superuser_url().startswith("postgresql"):
+        url = create_viewer_role()
+    else:
+        url = settings.app.database_url
+    monkeypatch.setattr(settings.app, "database_viewer_url", url)
+    return url

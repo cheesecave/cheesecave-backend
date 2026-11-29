@@ -184,6 +184,9 @@ class AppConfig(BaseModel):
     # form for downstream systems that stored them; huggingface_hub refuses it as a parent_commit.
     commit_id_format: Literal["hub", "full"] = "hub"
     database_url: str = "sqlite:///./hub.db"
+    # The admin database viewer's own connection: a read-only role (see api/admin/utils/viewer_policy.py). Unset, the
+    # viewer answers 503; the application's own connection is never used for it.
+    database_viewer_url: str | None = None
     database_key: str = (
         ""  # Encryption key for external tokens (generate with: openssl rand -hex 32)
     )
@@ -655,6 +658,8 @@ def load_config(path: str = None) -> Config:
         app_env["db_backend"] = read_env("DB_BACKEND")
     if read_env("DATABASE_URL") is not None:
         app_env["database_url"] = read_env("DATABASE_URL")
+    if read_env("DATABASE_VIEWER_URL") is not None:
+        app_env["database_viewer_url"] = read_env("DATABASE_VIEWER_URL")
     if read_env("DATABASE_KEY") is not None:
         app_env["database_key"] = read_env("DATABASE_KEY")
     if read_env("LFS_THRESHOLD_BYTES") is not None:

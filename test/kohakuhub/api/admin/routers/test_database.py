@@ -1,6 +1,15 @@
 """API tests for admin database viewer routes."""
 
+import pytest
+
 from test.kohakuhub.support.db import postgres_configured
+from test.kohakuhub.support.viewer import configure_viewer
+
+
+@pytest.fixture(autouse=True)
+def _viewer(monkeypatch):
+    """The viewer answers through its own read-only role; these tests check what it answers."""
+    configure_viewer(monkeypatch)
 
 
 async def test_admin_database_routes_list_tables_templates_and_execute_queries(admin_client):
@@ -67,16 +76,20 @@ async def test_credential_tables_and_columns_are_not_readable_through_the_viewer
 
 
 async def test_select_star_does_not_return_credential_columns_in_clear(admin_client):
+    """The viewer's role has no read of password_hash, so SELECT * is refused (the column needs a grant it does not
+    have). Either way no credential value comes back in clear."""
     response = await admin_client.post(
         "/admin/api/database/query",
         json={"sql": 'SELECT * FROM "user" ORDER BY id LIMIT 5'},
     )
+    if response.status_code == 400:
+        assert "permission denied" in response.json()["detail"]["error"].lower()
+        return
     assert response.status_code == 200
     payload = response.json()
-    assert "password_hash" in payload["columns"]  # the column is there, its values are not
-    hashes = {row["password_hash"] for row in payload["rows"]}
-    assert hashes <= {"[redacted]", None}
-    assert any(row["password_hash"] == "[redacted]" for row in payload["rows"])
+    assert "password_hash" not in payload["columns"] or all(
+        row.get("password_hash") in ("[redacted]", None) for row in payload["rows"]
+    )
     assert any(row["username"] for row in payload["rows"])  # the rest is untouched
 
 

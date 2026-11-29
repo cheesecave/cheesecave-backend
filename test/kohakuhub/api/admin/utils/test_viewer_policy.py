@@ -27,7 +27,7 @@ def test_every_credential_looking_field_is_covered_by_the_viewer_policy():
     # A column that is only a key name or a public key is not a secret; list the reviewed exceptions here.
     reviewed_non_secret = {"sshkey.key_type", "sshkey.public_key", "repository_facet.key", "lfs_gc_state.key",
                            "admin_auth_client.client_key", "dailyrepostats.download_sessions", "background_task.dedupe_key",
-                           "stagingupload.storage_key", "repository_metadata.lease_token"}
+                           "stagingupload.storage_key", "repository_metadata.lease_until"}  # a timestamp; the token itself is denied
     assert sorted(set(uncovered) - reviewed_non_secret) == []
 
 
