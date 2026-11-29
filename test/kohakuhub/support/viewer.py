@@ -25,7 +25,7 @@ def create_viewer_role(extra_roles=(), bypassrls=False, owned_table=False, extra
         if _role_exists(cursor):
             cursor.execute(f'DROP OWNED BY "{VIEWER_ROLE}"')
             cursor.execute(f'DROP ROLE "{VIEWER_ROLE}"')
-        cursor.execute(f"CREATE ROLE \"{VIEWER_ROLE}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{password}'" + (" BYPASSRLS" if bypassrls else ""))
+        cursor.execute(f"CREATE ROLE \"{VIEWER_ROLE}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION {'BYPASSRLS' if bypassrls else 'NOBYPASSRLS'} PASSWORD '{password}'")
         cursor.execute(viewer_role_sql(VIEWER_ROLE, cursor))
         for role in extra_roles:
             cursor.execute(f'GRANT "{role}" TO "{VIEWER_ROLE}"')
