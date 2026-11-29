@@ -14,7 +14,7 @@ def superuser_url() -> str:
     return env_or("DATABASE_URL", "")
 
 
-def create_viewer_role() -> str:
+def create_viewer_role(extra_roles=()) -> str:
     from kohakuhub.api.admin.utils.viewer_policy import viewer_role_sql
 
     password = secrets.token_hex(16)
@@ -27,6 +27,8 @@ def create_viewer_role() -> str:
             cursor.execute(f'DROP ROLE "{VIEWER_ROLE}"')
         cursor.execute(f"CREATE ROLE \"{VIEWER_ROLE}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{password}'")
         cursor.execute(viewer_role_sql(VIEWER_ROLE, cursor))
+        for role in extra_roles:
+            cursor.execute(f'GRANT "{role}" TO "{VIEWER_ROLE}"')
     finally:
         admin.close()
     parsed = urlparse(superuser_url())

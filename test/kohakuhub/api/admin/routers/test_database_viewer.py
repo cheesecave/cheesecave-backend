@@ -122,3 +122,55 @@ async def test_on_sqlite_the_viewer_cannot_read_a_credential_column_or_write(adm
         json={"sql": "WITH changed AS (UPDATE \"user\" SET bio = 'x' RETURNING username) SELECT * FROM changed"},
     )
     assert write.status_code == 400
+
+
+async def test_on_sqlite_the_page_level_and_catalogue_tables_are_refused(admin_client, monkeypatch):
+    """sqlite_dbpage reads raw database pages, so it would bypass the column policy; sqlite_master and dbstat are not
+    application tables either. The viewer reads application tables only (CC-SEC-03, review)."""
+    if postgres_configured():
+        pytest.skip("SQLite viewer case")
+    configure_viewer(monkeypatch)
+    for sql in (
+        "SELECT instr(data, 'x') FROM sqlite_dbpage",
+        "SELECT name FROM sqlite_master",
+        "SELECT count(*) FROM dbstat",
+    ):
+        response = await admin_client.post("/admin/api/database/query", json={"sql": sql})
+        assert response.status_code == 400, (sql, response.text)
+
+
+async def test_on_sqlite_only_the_listed_functions_run(admin_client, monkeypatch):
+    if postgres_configured():
+        pytest.skip("SQLite viewer case")
+    configure_viewer(monkeypatch)
+    refused = await admin_client.post("/admin/api/database/query", json={"sql": "SELECT load_extension('libx')"})
+    assert refused.status_code == 400
+    allowed = await admin_client.post("/admin/api/database/query", json={"sql": "SELECT abs(-3) AS n"})
+    assert allowed.status_code == 200
+    assert allowed.json()["rows"][0]["n"] == 3
+
+
+@needs_postgres
+async def test_a_role_with_a_predefined_read_privilege_is_refused(admin_client, monkeypatch):
+    """pg_read_all_data reads every table, the deny-list does not apply to it: the viewer refuses such a role."""
+    from test.kohakuhub.support.viewer import create_viewer_role
+
+    url = create_viewer_role(extra_roles=["pg_read_all_data"])
+    monkeypatch.setattr(running_settings().app, "database_viewer_url", url)
+
+    response = await admin_client.post("/admin/api/database/query", json={"sql": "SELECT 1"})
+
+    assert response.status_code == 503
+    assert "not a read-only role" in response.json()["detail"]["error"]
+
+
+@needs_postgres
+async def test_a_large_result_is_cut_at_the_row_limit(admin_client, viewer_role):
+    response = await admin_client.post(
+        "/admin/api/database/query",
+        json={"sql": "SELECT generate_series(1, 5000) AS n"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["count"] == 1000
+    assert response.json()["truncated"] is True
