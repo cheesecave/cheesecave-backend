@@ -136,6 +136,7 @@ def test_load_config_merges_file_and_environment(monkeypatch):
     monkeypatch.setenv("KOHAKU_HUB_DB_BACKEND", "postgres")
     monkeypatch.setenv("KOHAKU_HUB_DATABASE_URL", "postgres://db")
     monkeypatch.setenv("KOHAKU_HUB_DATABASE_KEY", "key")
+    monkeypatch.setenv("KOHAKU_HUB_DATABASE_VIEWER_URL", "postgres://viewer-role")
     monkeypatch.setenv("KOHAKU_HUB_LFS_THRESHOLD_BYTES", "4096")
     monkeypatch.setenv("KOHAKU_HUB_LFS_MULTIPART_THRESHOLD_BYTES", "8192")
     monkeypatch.setenv("KOHAKU_HUB_LFS_MULTIPART_CHUNK_SIZE_BYTES", "1024")
@@ -207,6 +208,7 @@ def test_load_config_merges_file_and_environment(monkeypatch):
     assert cfg.app.db_backend == "postgres"
     assert cfg.app.database_url == "postgres://db"
     assert cfg.app.database_key == "key"
+    assert cfg.app.database_viewer_url == "postgres://viewer-role"
     assert cfg.app.lfs_threshold_bytes == 4096
     assert cfg.app.lfs_multipart_threshold_bytes == 8192
     assert cfg.app.lfs_multipart_chunk_size_bytes == 1024

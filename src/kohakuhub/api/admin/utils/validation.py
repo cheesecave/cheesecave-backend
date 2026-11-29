@@ -106,17 +106,33 @@ def validate_readonly_sql(sql: str) -> tuple[bool, str | None]:
     return True, None
 
 
+def days_ago(days: int) -> str:
+    """The SQL for "``days`` days before now" in the configured database (SQLite and PostgreSQL spell it differently)."""
+    from kohakuhub.config import cfg
+
+    if cfg.app.db_backend == "postgres":
+        return f"(now() - interval '{int(days)} days')"
+    return f"date('now', '-{int(days)} days')"
+
+
 def get_query_templates() -> list[dict]:
     """Get pre-defined safe query templates.
 
     Returns:
         List of query templates with name and SQL
     """
+    templates = _query_templates()
+    for template in templates:
+        template["sql"] = template["sql"].replace("{days_ago(7)}", days_ago(7)).replace("{days_ago(30)}", days_ago(30))
+    return templates
+
+
+def _query_templates() -> list[dict]:
     return [
         {
             "name": "Recent Users",
             "description": "Users created in the last 7 days",
-            "sql": "SELECT id, username, email, email_verified, created_at\nFROM \"user\"\nWHERE is_org = 0 AND created_at >= date('now', '-7 days')\nORDER BY created_at DESC\nLIMIT 100;",
+            "sql": "SELECT id, username, email, email_verified, created_at\nFROM \"user\"\nWHERE is_org = FALSE AND created_at >= {days_ago(7)}\nORDER BY created_at DESC\nLIMIT 100;",
         },
         {
             "name": "Largest Repositories",
@@ -126,17 +142,17 @@ def get_query_templates() -> list[dict]:
         {
             "name": "Most Active Committers",
             "description": "Users with most commits in last 30 days",
-            "sql": "SELECT \n  c.username,\n  COUNT(*) as commit_count\nFROM \"commit\" c\nWHERE c.created_at >= date('now', '-30 days')\nGROUP BY c.username\nORDER BY commit_count DESC\nLIMIT 20;",
+            "sql": "SELECT \n  c.username,\n  COUNT(*) as commit_count\nFROM \"commit\" c\nWHERE c.created_at >= {days_ago(30)}\nGROUP BY c.username\nORDER BY commit_count DESC\nLIMIT 20;",
         },
         {
             "name": "LFS Objects by Size",
             "description": "Largest LFS objects in the system",
-            "sql": 'SELECT \n  sha256,\n  size,\n  first_seen_at,\n  last_seen_at\nFROM "lfs_object_history"\nORDER BY size DESC\nLIMIT 50;',
+            "sql": 'SELECT \n  sha256,\n  MAX(size) AS size,\n  MIN(created_at) AS first_seen_at\nFROM "lfsobjecthistory"\nGROUP BY sha256\nORDER BY size DESC\nLIMIT 50;',
         },
         {
             "name": "Users Over Quota",
             "description": "Users exceeding their storage quotas",
-            "sql": 'SELECT \n  username,\n  private_used_bytes,\n  private_quota_bytes,\n  public_used_bytes,\n  public_quota_bytes\nFROM "user"\nWHERE is_org = 0 \n  AND (\n    (private_quota_bytes IS NOT NULL AND private_used_bytes > private_quota_bytes)\n    OR (public_quota_bytes IS NOT NULL AND public_used_bytes > public_quota_bytes)\n  )\nLIMIT 50;',
+            "sql": 'SELECT \n  username,\n  private_used_bytes,\n  private_quota_bytes,\n  public_used_bytes,\n  public_quota_bytes\nFROM "user"\nWHERE is_org = FALSE \n  AND (\n    (private_quota_bytes IS NOT NULL AND private_used_bytes > private_quota_bytes)\n    OR (public_quota_bytes IS NOT NULL AND public_used_bytes > public_quota_bytes)\n  )\nLIMIT 50;',
         },
         {
             "name": "Repository Statistics",

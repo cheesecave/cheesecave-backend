@@ -589,9 +589,24 @@ jobs:
       - name: Point the test database at a file in the runner temp directory
         run: echo "KOHAKU_HUB_DATABASE_URL=sqlite:///${RUNNER_TEMP}/kohakuhub-test.db" >> "$GITHUB_ENV"
 
-      - name: Run the backend suite on SQLite
+      - name: Run the backend suite on SQLite with coverage
+        env:
+          SHARD: ${{ matrix.shard }}
+          COVERAGE_FILE: .coverage.${{ github.job }}.${{ strategy.job-index }}
         run: |
-          python -m pytest test/kohakuhub -q -p no:cacheprovider -p scripts.ci.shard --shard "${{ matrix.shard }}"
+          # The SQLite-only code (the database viewer's authorizer, for one) is measured here, so the gate counts it.
+          # Same shape as the PostgreSQL and LakeFS jobs: the slices add up in backend-gate.
+          opts=""
+          [ -n "$SHARD" ] && opts="$opts -p scripts.ci.shard --shard $SHARD"
+          PYTEST_ADDOPTS="$opts" make test-backend COV_FAIL_UNDER=0 COV_TYPES=term-missing
+
+      - name: Keep the coverage data for the gate
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: coverage-data-${{ github.job }}-${{ strategy.job-index }}
+          path: .coverage.*
+          include-hidden-files: true
 
   backend-gate:
     # One place that says whether the backend suite is green, and the only place that judges
