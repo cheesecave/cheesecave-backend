@@ -14,7 +14,7 @@ def superuser_url() -> str:
     return env_or("DATABASE_URL", "")
 
 
-def create_viewer_role(extra_roles=()) -> str:
+def create_viewer_role(extra_roles=(), bypassrls=False, owned_table=False, extra_grants=()) -> str:
     from kohakuhub.api.admin.utils.viewer_policy import viewer_role_sql
 
     password = secrets.token_hex(16)
@@ -25,10 +25,15 @@ def create_viewer_role(extra_roles=()) -> str:
         if _role_exists(cursor):
             cursor.execute(f'DROP OWNED BY "{VIEWER_ROLE}"')
             cursor.execute(f'DROP ROLE "{VIEWER_ROLE}"')
-        cursor.execute(f"CREATE ROLE \"{VIEWER_ROLE}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{password}'")
+        cursor.execute(f"CREATE ROLE \"{VIEWER_ROLE}\" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '{password}'" + (" BYPASSRLS" if bypassrls else ""))
         cursor.execute(viewer_role_sql(VIEWER_ROLE, cursor))
         for role in extra_roles:
             cursor.execute(f'GRANT "{role}" TO "{VIEWER_ROLE}"')
+        if owned_table:
+            cursor.execute(f'CREATE TABLE IF NOT EXISTS public.viewer_owned_probe (id integer)')
+            cursor.execute(f'ALTER TABLE public.viewer_owned_probe OWNER TO "{VIEWER_ROLE}"')
+        for grant in extra_grants:
+            cursor.execute(grant.replace("ROLE", f'"{VIEWER_ROLE}"'))
     finally:
         admin.close()
     parsed = urlparse(superuser_url())

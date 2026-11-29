@@ -174,3 +174,40 @@ async def test_a_large_result_is_cut_at_the_row_limit(admin_client, viewer_role)
     assert response.status_code == 200
     assert response.json()["count"] == 1000
     assert response.json()["truncated"] is True
+
+
+async def _refused_as(admin_client, monkeypatch, **options):
+    from test.kohakuhub.support.viewer import create_viewer_role
+
+    url = create_viewer_role(**options)
+    monkeypatch.setattr(running_settings().app, "database_viewer_url", url)
+    return await admin_client.post("/admin/api/database/query", json={"sql": "SELECT 1"})
+
+
+@needs_postgres
+async def test_a_role_that_bypasses_row_security_is_refused(admin_client, monkeypatch):
+    response = await _refused_as(admin_client, monkeypatch, bypassrls=True)
+
+    assert response.status_code == 503
+    assert "not a read-only role" in response.json()["detail"]["error"]
+
+
+@needs_postgres
+async def test_a_role_that_owns_a_table_is_refused(admin_client, monkeypatch):
+    response = await _refused_as(admin_client, monkeypatch, owned_table=True)
+
+    assert response.status_code == 503
+
+
+@needs_postgres
+async def test_a_role_that_can_read_a_credential_table_is_refused(admin_client, monkeypatch):
+    response = await _refused_as(admin_client, monkeypatch, extra_grants=['GRANT SELECT ON "token" TO ROLE'])
+
+    assert response.status_code == 503
+
+
+@needs_postgres
+async def test_a_role_that_can_read_a_credential_column_is_refused(admin_client, monkeypatch):
+    response = await _refused_as(admin_client, monkeypatch, extra_grants=['GRANT SELECT ("password_hash") ON "user" TO ROLE'])
+
+    assert response.status_code == 503
