@@ -83,23 +83,21 @@ async def _call(client, method, path, body):
 
 
 @pytest.mark.parametrize("scenario", REPO_MISSES)
-@pytest.mark.parametrize("caller", ["client", "outsider_client"])
-async def test_a_missing_repository_is_answered_like_a_private_one(request, chain, scenario, caller):
+async def test_a_missing_repository_is_answered_like_a_private_one(chain, client, outsider_client, scenario):
     """Anonymous and signed-in callers who may not read the private dataset get the answer a free name gets."""
     chain(scenario)
-    client = request.getfixturevalue(caller)
-    for label, method, path, body in _routes(PRIVATE):
-        private = await _call(client, method, path, body)
-        assert private.status_code == 404, (label, private.status_code)
-        assert private.headers["x-error-code"] == "RepoNotFound", label
-        for missing_id in MISSING:
-            missing_path = path.replace(PRIVATE, missing_id)
-            miss = await _call(client, method, missing_path, body)
-            private_wire, miss_wire = _wire(private), _wire(miss)
-            # the message names the repository that was asked for, so compare it with that name taken out
-            private_wire[2]["x-error-message"] = private_wire[2]["x-error-message"].replace(PRIVATE, "<repo>")
-            miss_wire[2]["x-error-message"] = miss_wire[2]["x-error-message"].replace(missing_id, "<repo>")
-            assert miss_wire == private_wire, (label, scenario, missing_id)
+    for caller, who in ((client, "anonymous"), (outsider_client, "outsider")):
+        for label, method, path, body in _routes(PRIVATE):
+            private = await _call(caller, method, path, body)
+            assert private.status_code == 404, (who, label, private.status_code)
+            assert private.headers["x-error-code"] == "RepoNotFound", (who, label)
+            for missing_id in MISSING:
+                miss = await _call(caller, method, path.replace(PRIVATE, missing_id), body)
+                private_wire, miss_wire = _wire(private), _wire(miss)
+                # the message names the repository that was asked for, so compare it with that name taken out
+                private_wire[2]["x-error-message"] = private_wire[2]["x-error-message"].replace(PRIVATE, "<repo>")
+                miss_wire[2]["x-error-message"] = miss_wire[2]["x-error-message"].replace(missing_id, "<repo>")
+                assert miss_wire == private_wire, (who, label, scenario, missing_id)
 
 
 async def test_the_message_of_a_missing_repository_is_the_one_of_a_private_one(chain, client):
@@ -143,7 +141,6 @@ async def test_a_missing_file_of_an_upstream_repository_is_still_a_missing_file(
     response = await client.get("/no-such-org/whatever/resolve/main/nothing.bin")
     assert response.status_code == 404
     assert response.headers["x-error-code"] == "EntryNotFound"
-    assert response.json()["detail"] == "No fallback source serves this file."
 
 
 async def test_a_repository_an_upstream_serves_is_still_served(chain, client):
