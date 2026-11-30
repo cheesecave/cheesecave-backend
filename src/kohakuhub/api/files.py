@@ -238,7 +238,8 @@ async def preupload(
     # Verify repository exists
     repo_row = get_repository(repo_type.value, namespace, name)
     if not repo_row:
-        raise HTTPException(404, detail={"error": "Repository not found"})
+        # The answer of a private repository the caller may not see (CC-SEC-06)
+        return hf_repo_not_found(repo_id, repo_type.value)
 
     # Check write permission
     check_repo_write_permission(repo_row, user)
@@ -488,14 +489,8 @@ async def _get_file_metadata(
     # Check repository exists and read permission
     repo_row = get_repository(repo_type, namespace, name)
     if repo_row is None:
-        raise HTTPException(
-            status_code=404,
-            detail={"error": f"Repository '{repo_id}' not found"},
-            headers={
-                "X-Error-Code": HFErrorCode.REPO_NOT_FOUND,
-                "X-Error-Message": f"Repository '{repo_id}' ({repo_type}) not found",
-            },
-        )
+        # The answer of a private repository the caller may not see, body included (CC-SEC-06); the callers pass it on
+        return hf_repo_not_found(repo_id, repo_type)
 
     # ``check_repo_read_permission`` raises ``RepoReadDeniedError`` for
     # both anonymous-on-private and authed-no-access; the global handler
@@ -632,9 +627,10 @@ async def resolve_file_head(
 
     Returns only headers without body, for clients to check file info.
     """
-    _, response_headers = await _get_file_metadata(
-        repo_type, namespace, name, revision, path, user
-    )
+    metadata = await _get_file_metadata(repo_type, namespace, name, revision, path, user)
+    if isinstance(metadata, Response):
+        return metadata
+    _, response_headers = metadata
     if (not_modified := _not_modified(request, response_headers)) is not None:
         return not_modified
 
@@ -663,9 +659,10 @@ async def resolve_file_get(
     Also tracks download in background for statistics.
     """
     served: dict = {}
-    presigned_url, file_headers = await _get_file_metadata(
-        repo_type, namespace, name, revision, path, user, served
-    )
+    metadata = await _get_file_metadata(repo_type, namespace, name, revision, path, user, served)
+    if isinstance(metadata, Response):
+        return metadata
+    presigned_url, file_headers = metadata
     path = served.get("path", path)
     if (not_modified := _not_modified(request, file_headers)) is not None:
         return not_modified

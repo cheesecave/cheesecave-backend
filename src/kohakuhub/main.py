@@ -25,7 +25,7 @@ from kohakuhub.api import (
     validation,
 )
 from kohakuhub.api.ref_path import FullRefMiddleware
-from kohakuhub.api.repo.utils.hf import HFErrorCode, hf_repo_not_found
+from kohakuhub.api.repo.utils.hf import hf_repo_not_found
 from kohakuhub.api.invitation import router as invitation
 from kohakuhub.auth import router as auth_router
 from kohakuhub.api.auth import external_tokens
@@ -289,14 +289,8 @@ async def public_resolve_head(
         # `RepositoryNotFoundError` with a useful server_message instead of
         # a generic HfHubHTTPError — transformers / datasets / etc. all
         # special-case the named exception.
-        raise HTTPException(
-            status_code=404,
-            detail={"error": f"Repository '{namespace}/{name}' not found"},
-            headers={
-                "X-Error-Code": HFErrorCode.REPO_NOT_FOUND,
-                "X-Error-Message": f"Repository '{namespace}/{name}' ({type}) not found",
-            },
-        )
+        # (the same answer as a private repository the caller may not read, CC-SEC-06)
+        return hf_repo_not_found(f"{namespace}/{name}", type)
 
     return await resolve_file_head(
         repo_type=type,
@@ -333,14 +327,8 @@ async def public_resolve_get(
         # `RepositoryNotFoundError` with a useful server_message instead of
         # a generic HfHubHTTPError — transformers / datasets / etc. all
         # special-case the named exception.
-        raise HTTPException(
-            status_code=404,
-            detail={"error": f"Repository '{namespace}/{name}' not found"},
-            headers={
-                "X-Error-Code": HFErrorCode.REPO_NOT_FOUND,
-                "X-Error-Message": f"Repository '{namespace}/{name}' ({type}) not found",
-            },
-        )
+        # (the same answer as a private repository the caller may not read, CC-SEC-06)
+        return hf_repo_not_found(f"{namespace}/{name}", type)
 
     return await resolve_file_get(
         repo_type=type,

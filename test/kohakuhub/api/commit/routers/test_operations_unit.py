@@ -447,10 +447,14 @@ async def test_commit_route_covers_parse_dispatch_noop_and_success_paths(monkeyp
     )
     monkeypatch.setattr(commit_ops.logger, "warning", lambda message: warnings.append(message))
 
-    # A repository that does not exist is refused before anything else
-    with pytest.raises(HTTPException) as missing_repo:
-        await commit_ops.commit(commit_ops.RepoType.model, "owner", "missing", "main", _FakeRequest(b""), user=user)
-    assert missing_repo.value.status_code == 404
+    # A repository that does not exist is refused before anything else, in the answer a private repository the caller
+    # may not see gets (CC-SEC-06)
+    missing_repo = await commit_ops.commit(
+        commit_ops.RepoType.model, "owner", "missing", "main", _FakeRequest(b""), user=user
+    )
+    assert missing_repo.status_code == 404
+    assert missing_repo.headers["X-Error-Code"] == "RepoNotFound"
+    assert missing_repo.headers["X-Error-Message"] == "Repository 'owner/missing' (model) not found"
 
     with pytest.raises(HTTPException) as invalid_json:
         await commit_ops.commit(commit_ops.RepoType.model, "owner", "repo", "main", _FakeRequest(b"{bad"), user=user)

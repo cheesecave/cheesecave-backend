@@ -42,7 +42,12 @@ from kohakuhub.lfs_gc import (
     tombstone_state,
 )
 from kohakuhub.storage_cleanup import enqueue_lfs_collection, record_head_change
-from kohakuhub.api.repo.utils.hf import HFErrorCode, ensure_revision_in_history, lakefs_error_to_http
+from kohakuhub.api.repo.utils.hf import (
+    HFErrorCode,
+    ensure_revision_in_history,
+    hf_repo_not_found,
+    lakefs_error_to_http,
+)
 
 logger = get_logger("FILE")
 router = APIRouter()
@@ -1108,7 +1113,8 @@ async def commit(
         (Repository.full_id == repo_id) & (Repository.repo_type == repo_type.value)
     )
     if not repo_row:
-        raise HTTPException(404, detail={"error": "Repository not found"})
+        # The answer of a private repository the caller may not see (CC-SEC-06)
+        return hf_repo_not_found(repo_id, repo_type.value)
 
     check_repo_write_permission(repo_row, user)
     operation_lock.ensure_free(repo_row)
