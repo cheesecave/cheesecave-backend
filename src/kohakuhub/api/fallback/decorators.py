@@ -18,6 +18,7 @@ from kohakuhub.db_operations import (
     get_user_by_username,
 )
 from kohakuhub.api.fallback.config import get_enabled_sources
+from kohakuhub.api.fallback.utils import mask_repo_not_found
 from kohakuhub.api.fallback.operations import (
     try_fallback_info,
     try_fallback_org_avatar,
@@ -524,7 +525,13 @@ def with_repo_fallback(operation: OperationType):
                     logger.success(
                         f"Fallback SUCCESS for {operation}: {repo_type}/{namespace}/{name}"
                     )
-                    return _attach_trace_to_result(result, hops, probe_id)
+                    # "Every source says the repository does not exist" is answered exactly like a private repository
+                    # the caller may not read, so the two cannot be told apart (CC-SEC-06).
+                    return _attach_trace_to_result(
+                        mask_repo_not_found(result, repo_type, namespace, name),
+                        hops,
+                        probe_id,
+                    )
                 else:
                     # Not found in any source
                     logger.debug(

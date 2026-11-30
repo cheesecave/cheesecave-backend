@@ -21,15 +21,19 @@ from test.kohakuhub.support.scenario_hf_server import build_scenario_hf_app
 PRIVATE = "acme-labs/private-dataset"
 MISSING = ["acme-labs/no-such-dataset", "no-such-org/no-such-dataset", "owner/no-such-dataset"]
 
-# A hit on the repository-level miss: the upstream says the repository is not there, in each of the ways it does.
+# The upstream says the repository is not there, in each of the ways the Hub does (an anonymous caller gets the bare 401,
+# one with a token the 404 with its code). ``404_bare`` is a 404 without any code: Hugging Face never answers that, and for
+# a per-file call (``paths-info``, ``resolve``) it can only mean "the file is not there", so only the repository-level
+# calls are compared for it.
 REPO_MISSES = ["404_repo_not_found", "401_bare_anti_enum", "404_bare"]
+PER_FILE = {"paths-info", "resolve GET", "resolve HEAD"}
 
 # Headers that are different on every request, or that the transport adds.
 VOLATILE = {"x-request-id", "date", "server"}
 
 
 def _routes(repo_id):
-    """(label, method, path, json body) for every fallback-decorated read of a dataset."""
+    """(label, method, path, form fields) for every fallback-decorated read of a dataset."""
     return [
         ("info", "GET", f"/api/datasets/{repo_id}", None),
         ("revision", "GET", f"/api/datasets/{repo_id}/revision/main", None),
@@ -79,7 +83,7 @@ def chain(backend_test_state, scenario_mock_url):
 
 
 async def _call(client, method, path, body):
-    return await client.request(method, path, json=body) if body is not None else await client.request(method, path)
+    return await client.request(method, path, data=body) if body is not None else await client.request(method, path)
 
 
 @pytest.mark.parametrize("scenario", REPO_MISSES)
@@ -88,6 +92,8 @@ async def test_a_missing_repository_is_answered_like_a_private_one(chain, client
     chain(scenario)
     for caller, who in ((client, "anonymous"), (outsider_client, "outsider")):
         for label, method, path, body in _routes(PRIVATE):
+            if scenario == "404_bare" and label in PER_FILE:
+                continue
             private = await _call(caller, method, path, body)
             assert private.status_code == 404, (who, label, private.status_code)
             assert private.headers["x-error-code"] == "RepoNotFound", (who, label)

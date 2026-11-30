@@ -18,12 +18,13 @@ from kohakuhub.db import (
     User,
     UserOrganization,
 )
+from kohakuhub.utils.names import normalize_name
 
 
 def make_user(username="owner", **overrides):
     values = {
         "username": username,
-        "normalized_name": username.lower(),
+        "normalized_name": normalize_name(username),
         "email": f"{username}@example.com",
     }
     values.update(overrides)
@@ -37,7 +38,7 @@ def make_org(name, admin=None, **overrides):
     """
     values = {
         "username": name,
-        "normalized_name": name.lower(),
+        "normalized_name": normalize_name(name),
         "is_org": True,
         "email": None,
     }
