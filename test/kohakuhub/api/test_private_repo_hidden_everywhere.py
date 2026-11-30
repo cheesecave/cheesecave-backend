@@ -182,3 +182,49 @@ async def test_the_owner_side_of_the_routes_still_works(member_client):
     response = await member_client.get("/api/quota/repo/dataset/acme-labs/private-dataset")
     assert response.status_code == 200
     assert response.json()["repo_id"] == "acme-labs/private-dataset"
+
+
+# --- what a content hash or a count can still tell (found by the review of this change) --------------------------------
+
+
+def _private_dataset_hash():
+    """The sha256 of a file the baseline committed to the private dataset (nothing public holds it)."""
+    from kohakuhub.db import File, Repository
+
+    row = (
+        File.select(File.sha256)
+        .join(Repository, on=(File.repository == Repository.id))
+        .where((Repository.full_id == "acme-labs/private-dataset") & (File.is_deleted == False))
+        .first()
+    )
+    assert row is not None, "the baseline has no file in the private dataset"
+    return row.sha256
+
+
+async def test_a_content_hash_of_a_private_file_is_an_unknown_hash_for_whoever_cannot_read_it(client, outsider_client):
+    """``/reconstructions/<sha256>`` named the private repository in its 404 and said "not found" for an unknown hash."""
+    known, unknown = _private_dataset_hash(), "f" * 64
+    for caller in (client, outsider_client):
+        asked = await caller.get(f"/reconstructions/{known}")
+        other = await caller.get(f"/reconstructions/{unknown}")
+        assert asked.status_code == other.status_code == 404
+        assert asked.text.replace(known, "<sha>") == other.text.replace(unknown, "<sha>")
+        assert "private-dataset" not in asked.text and "private-dataset" not in str(dict(asked.headers))
+        assert {k: v for k, v in asked.headers.items() if k not in VOLATILE | {"content-length"}} == {
+            k: v for k, v in other.headers.items() if k not in VOLATILE | {"content-length"}
+        }
+
+
+async def test_a_member_still_reads_the_reconstruction_of_a_private_file(member_client):
+    response = await member_client.get(f"/reconstructions/{_private_dataset_hash()}")
+    assert response.status_code == 200
+
+
+async def test_the_organization_counts_only_the_repositories_the_caller_may_read(client, outsider_client, member_client):
+    """``repo_count`` of ``GET /api/organizations/<org>`` counted private repositories for anonymous callers."""
+    anonymous = (await client.get("/api/organizations/acme-labs")).json()["repo_count"]
+    outsider = (await outsider_client.get("/api/organizations/acme-labs")).json()["repo_count"]
+    member = (await member_client.get("/api/organizations/acme-labs")).json()["repo_count"]
+
+    assert anonymous == outsider == {"model": 0, "dataset": 0, "space": 0, "total": 0}
+    assert member["dataset"] == 1 and member["total"] == 1
