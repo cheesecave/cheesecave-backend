@@ -54,7 +54,7 @@ async def get_reconstruction(
         }
     """
     # Lookup file by SHA256
-    repo, file_record = lookup_file_by_sha256(file_id)
+    repo, file_record = lookup_file_by_sha256(file_id, user)
 
     # Check read permission
     check_file_read_permission(repo, user)

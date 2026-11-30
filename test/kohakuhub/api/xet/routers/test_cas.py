@@ -38,7 +38,7 @@ async def test_get_reconstruction_returns_chunked_response(monkeypatch):
             seen["stat_object"] = {"repository": repository, "ref": ref, "path": path}
             return {"physical_address": "s3://bucket/path/to/object"}
 
-    monkeypatch.setattr(cas_router, "lookup_file_by_sha256", lambda file_id: (repo, file_record))
+    monkeypatch.setattr(cas_router, "lookup_file_by_sha256", lambda file_id, user=None: (repo, file_record))
     monkeypatch.setattr(cas_router, "check_file_read_permission", lambda repo_arg, user: seen.setdefault("permission", (repo_arg, user)))
     monkeypatch.setattr(cas_router, "resolve_lakefs_repo", lambda repo: f"{repo.repo_type}:{repo.full_id}")
     monkeypatch.setattr(cas_router, "get_lakefs_client", lambda: FakeClient())
@@ -77,7 +77,7 @@ async def test_get_reconstruction_raises_not_found_when_lakefs_lookup_fails(monk
         async def stat_object(self, **_kwargs):
             raise RuntimeError("missing")
 
-    monkeypatch.setattr(cas_router, "lookup_file_by_sha256", lambda file_id: (repo, file_record))
+    monkeypatch.setattr(cas_router, "lookup_file_by_sha256", lambda file_id, user=None: (repo, file_record))
     monkeypatch.setattr(cas_router, "check_file_read_permission", lambda repo_arg, user: None)
     monkeypatch.setattr(cas_router, "resolve_lakefs_repo", lambda repo: f"{repo.repo_type}:{repo.full_id}")
     monkeypatch.setattr(cas_router, "get_lakefs_client", lambda: FakeClient())

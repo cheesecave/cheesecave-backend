@@ -21,8 +21,9 @@ import pytest
 from test.kohakuhub.support.live_server import start_live_server, stop_live_server
 from test.kohakuhub.support.scenario_hf_server import build_scenario_hf_app
 
-PRIVATE = ("acme-labs", "private-dataset")
-MISSING = [("acme-labs", "no-such-dataset"), ("no-such-org", "no-such-dataset")]
+# (namespace, name, type) of the private repositories: one of an organization, one of a user
+PRIVATES = [("acme-labs", "private-dataset", "dataset"), ("owner", "private-model", "model")]
+PRIVATE = PRIVATES[0][:2]
 VOLATILE = {"x-request-id", "date", "server"}
 FILL = {
     "revision": "main",
@@ -32,17 +33,15 @@ FILL = {
     "tag": "v1",
     "source_ref": "main",
     "destination_branch": "dev",
-    "repo_type": "dataset",
-    "type": "dataset",
     "filename": "README.md",
     "oid": "0" * 64,
     "upload_id": "u1",
 }
 # Routes that name the repository in the body
 BODY_ROUTES = [
-    ("DELETE", "/api/repos/delete", lambda ns, name: {"type": "dataset", "name": name, "organization": ns}),
-    ("POST", "/api/repos/move", lambda ns, name: {"fromRepo": f"{ns}/{name}", "toRepo": "acme-labs/moved-elsewhere", "type": "dataset"}),
-    ("POST", "/api/repos/squash", lambda ns, name: {"repo": f"{ns}/{name}", "type": "dataset"}),
+    ("DELETE", "/api/repos/delete", lambda ns, name, t: {"type": t, "name": name, "organization": ns}),
+    ("POST", "/api/repos/move", lambda ns, name, t: {"fromRepo": f"{ns}/{name}", "toRepo": "outsider/moved-elsewhere", "type": t}),
+    ("POST", "/api/repos/squash", lambda ns, name, t: {"repo": f"{ns}/{name}", "type": t}),
 ]
 
 
@@ -88,9 +87,11 @@ def _requests(spec):
             yield method, path, names, kwargs
 
 
-def _fill(path, names, repo):
+def _fill(path, names, repo, repo_type):
     for n in names:
-        value = repo[0] if n == "namespace" else repo[1] if n in ("name", "repo_name") else FILL.get(n, "x")
+        value = (
+            repo[0] if n == "namespace" else repo[1] if n in ("name", "repo_name") else repo_type if n in ("repo_type", "type") else FILL.get(n, "x")
+        )
         path = re.sub(r"\{" + n + r"(?::path)?\}", value, path)
     return path
 
@@ -116,14 +117,14 @@ def scenario_mock_url():
         stop_live_server(handle)
 
 
-@pytest.fixture(params=["fallback off", "fallback on, every source misses"])
+@pytest.fixture(params=["fallback off", "404_repo_not_found", "401_bare_anti_enum"])
 def fallback(request, backend_test_state, scenario_mock_url):
     cfg = backend_test_state.modules.config_module.cfg
     cache = backend_test_state.modules.fallback_cache_module
     old = (list(cfg.fallback.sources), cfg.fallback.enabled)
     cfg.fallback.enabled = request.param != "fallback off"
     cfg.fallback.sources = (
-        [{"url": f"{scenario_mock_url}/scenario/404_repo_not_found", "name": "Mock", "source_type": "huggingface", "priority": 1}]
+        [{"url": f"{scenario_mock_url}/scenario/{request.param}", "name": "Mock", "source_type": "huggingface", "priority": 1}]
         if cfg.fallback.enabled
         else []
     )
@@ -135,22 +136,24 @@ def fallback(request, backend_test_state, scenario_mock_url):
         cache.get_cache().clear()
 
 
-async def _judge(caller, who, spec, fallback):
+async def _judge(caller, who, spec, private_repo):
+    ns, name, repo_type = private_repo
+    private = (ns, name)
+    missing_repos = [(ns, f"no-such-{repo_type}"), ("no-such-org", f"no-such-{repo_type}")]
     judged, skipped, differ = 0, 0, []
-    todo = [(m, p, n, kw) for m, p, n, kw in _requests(spec)]
-    todo += [(m, p, [], {"json": body(*PRIVATE)}) for m, p, body in BODY_ROUTES]
-    for method, path, names, kwargs in todo:
-        body_for = {p: b for m, p, b in BODY_ROUTES if m == method and p == path}
-        private_kwargs = {"json": body_for[path](*PRIVATE)} if path in body_for else kwargs
-        private = await caller.request(method, _fill(path, names, PRIVATE), **private_kwargs)
-        if private.status_code == 422:
+    todo = [(m, p, n, kw, None) for m, p, n, kw in _requests(spec)]
+    todo += [(m, p, [], {}, body) for m, p, body in BODY_ROUTES]
+    for method, path, names, kwargs, body in todo:
+        private_kwargs = {"json": body(ns, name, repo_type)} if body else kwargs
+        answer = await caller.request(method, _fill(path, names, private, repo_type), **private_kwargs)
+        if answer.status_code == 422:
             skipped += 1
             continue
         judged += 1
-        for missing in MISSING:
-            missing_kwargs = {"json": body_for[path](*missing)} if path in body_for else kwargs
-            answer = await caller.request(method, _fill(path, names, missing), **missing_kwargs)
-            a, b = _wire(private, PRIVATE), _wire(answer, missing)
+        for missing in missing_repos:
+            missing_kwargs = {"json": body(*missing, repo_type)} if body else kwargs
+            other = await caller.request(method, _fill(path, names, missing, repo_type), **missing_kwargs)
+            a, b = _wire(answer, private), _wire(other, missing)
             if a != b:
                 differ.append(f"{who}: {method} {path}\n      private: {a[0]} {a[1][:90]!r} {a[2]}\n      missing: {b[0]} {b[1][:90]!r} {b[2]}")
                 break
@@ -158,13 +161,21 @@ async def _judge(caller, who, spec, fallback):
 
 
 async def test_every_route_answers_a_private_repository_like_a_missing_one(app, client, outsider_client, fallback):
+    from kohakuhub.db import Repository, User
+    from test.kohakuhub.support.factories import make_repo
+
+    if Repository.get_or_none((Repository.namespace == "owner") & (Repository.name == "private-model")) is None:
+        make_repo(User.get(User.username == "owner"), "private-model", repo_type="model", private=True)
     spec = app.openapi()
-    problems, judged_total = [], 0
-    for who, caller in (("anonymous", client), ("signed in, no access", outsider_client)):
-        judged, skipped, differ = await _judge(caller, who, spec, fallback)
-        judged_total += judged
-        problems += differ
-    assert judged_total >= 80, f"only {judged_total} requests were judged: the example requests are refused before the handlers"
+    problems, judged_total, skipped_total = [], 0, 0
+    for private_repo in PRIVATES:
+        for who, caller in (("anonymous", client), ("signed in, no access", outsider_client)):
+            judged, skipped, differ = await _judge(caller, f"{who}, {private_repo[2]} of {private_repo[0]}", spec, private_repo)
+            judged_total += judged
+            skipped_total += skipped
+            problems += differ
+    assert judged_total >= 160, f"only {judged_total} requests were judged: the example requests are refused before the handlers"
+    assert skipped_total <= 12, f"{skipped_total} routes were not judged (422 before the handler)"
     assert not problems, f"{len(problems)} routes tell a private repository from a missing one ({fallback}):\n  " + "\n  ".join(problems)
 
 
@@ -221,10 +232,10 @@ async def test_a_member_still_reads_the_reconstruction_of_a_private_file(member_
 
 
 async def test_the_organization_counts_only_the_repositories_the_caller_may_read(client, outsider_client, member_client):
-    """``repo_count`` of ``GET /api/organizations/<org>`` counted private repositories for anonymous callers."""
-    anonymous = (await client.get("/api/organizations/acme-labs")).json()["repo_count"]
-    outsider = (await outsider_client.get("/api/organizations/acme-labs")).json()["repo_count"]
-    member = (await member_client.get("/api/organizations/acme-labs")).json()["repo_count"]
+    """``repo_count`` of ``GET /org/<org>`` counted private repositories for anonymous callers."""
+    anonymous = (await client.get("/org/acme-labs")).json()["repo_count"]
+    outsider = (await outsider_client.get("/org/acme-labs")).json()["repo_count"]
+    member = (await member_client.get("/org/acme-labs")).json()["repo_count"]
 
     assert anonymous == outsider == {"model": 0, "dataset": 0, "space": 0, "total": 0}
     assert member["dataset"] == 1 and member["total"] == 1
