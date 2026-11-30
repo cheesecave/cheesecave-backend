@@ -123,6 +123,16 @@ signal is more actionable for the user than a generic 404. If any source
 returned the disabled marker, surface that. If every source said 404, the
 final response is a 404 with `X-Error-Code: RepoNotFound`.
 
+What a caller of the public routes receives for that last case is **not** the aggregate itself:
+`with_repo_fallback` hands it to `mask_repo_not_found` (`utils.py`), which returns the answer a
+private repository gets when the caller may not read it (the global `RepoReadDeniedError` handler:
+`404`, `RepoNotFound`, an empty body, `Repository '<ns>/<name>' (<type>) not found`). A private
+repository the caller cannot read never enters the chain, so if the two answers differed anybody
+could tell a private repository from a free name (CC-SEC-06). The aggregate, with its `sources`
+and `X-Source-Count`, is still what the chain builds and what the admin portal's simulation
+shows; `X-Chain-Trace` is unchanged. Only that one case is replaced: a gated or disabled
+repository, a missing file, an upstream failure and every hit are answered as before.
+
 ## Cache
 
 `RepoSourceCache` (in `cache.py`) is a `cachetools.TTLCache(maxsize=10000)`.
