@@ -65,16 +65,50 @@ def test_repo_write_and_delete_permission_cover_admin_owner_and_org_admin():
     assert permissions.check_repo_delete_permission(repo, None, is_admin=True) is True
     assert permissions.check_repo_delete_permission(owner_repo, owner) is True
 
-    with pytest.raises(HTTPException) as write_no_user_exc:
+    # Nobody signed in: a private repository is not there for them (the answer of a missing one), a public one is
+    # there and refuses (CC-SEC-06)
+    with pytest.raises(permissions.RepoReadDeniedError):
         permissions.check_repo_write_permission(repo, None)
-    assert write_no_user_exc.value.status_code == 403
-
-    with pytest.raises(HTTPException) as delete_no_user_exc:
+    with pytest.raises(permissions.RepoReadDeniedError):
         permissions.check_repo_delete_permission(repo, None)
+    public = make_repo(owner, "open")
+    with pytest.raises(HTTPException) as write_no_user_exc:
+        permissions.check_repo_write_permission(public, None)
+    assert write_no_user_exc.value.status_code == 403
+    with pytest.raises(HTTPException) as delete_no_user_exc:
+        permissions.check_repo_delete_permission(public, None)
     assert delete_no_user_exc.value.status_code == 403
 
     # Admin membership of the organization (a real UserOrganization row) allows delete.
     assert permissions.check_repo_delete_permission(repo, owner) is True
+
+
+def test_write_and_delete_permission_hide_a_private_repository_from_whoever_cannot_read_it():
+    from kohakuhub.db import UserOrganization
+
+    owner = make_user("owner")
+    acme = make_org("acme", admin=owner)
+    private = make_repo(acme, "secret", private=True)
+    public = make_repo(acme, "open")
+    outsider = make_user("outsider")
+    visitor = make_user("visitor")
+    UserOrganization.create(user=visitor, organization=acme, role="visitor")
+
+    # Signed in, no access: the private repository is not there (the answer of a missing one), the public one refuses
+    for check in (permissions.check_repo_write_permission, permissions.check_repo_delete_permission):
+        with pytest.raises(permissions.RepoReadDeniedError) as hidden:
+            check(private, outsider)
+        assert hidden.value.repo_id == "acme/secret"
+        with pytest.raises(HTTPException) as refused:
+            check(public, outsider)
+        assert refused.value.status_code == 403
+
+    # A visitor reads the private repository, so for them it exists and the write is refused as before
+    for check in (permissions.check_repo_write_permission, permissions.check_repo_delete_permission):
+        with pytest.raises(HTTPException) as refused:
+            check(private, visitor)
+        assert refused.value.status_code == 403
+        assert "acme/secret" in refused.value.detail
 
 
 def test_filter_readable_repositories_narrows_to_the_requested_author_namespace():

@@ -214,6 +214,11 @@ def check_repo_write_permission(
     if is_admin:
         return True
 
+    # A private repository the caller may not read is not there for them: the same answer as a name that does not
+    # exist (``RepoReadDeniedError``), not a 403 that says it exists (CC-SEC-06). Whoever may read it and cannot
+    # write still gets the 403 below.
+    check_repo_read_permission(repo, user)
+
     if not user:
         raise HTTPException(403, detail=ERROR_USER_AUTH_REQUIRED)
 
@@ -258,6 +263,9 @@ def check_repo_delete_permission(
     # Admin bypass
     if is_admin:
         return True
+
+    # Hidden like a missing repository when the caller may not read it (see check_repo_write_permission)
+    check_repo_read_permission(repo, user)
 
     if not user:
         raise HTTPException(403, detail=ERROR_USER_AUTH_REQUIRED)

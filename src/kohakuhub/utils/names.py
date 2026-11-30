@@ -58,3 +58,45 @@ def repo_name_problem(name: str) -> str | None:
     if name.endswith(".git"):
         return "it cannot end with '.git'"
     return None
+
+
+# Reserved names that cannot be used as usernames or organization names
+RESERVED_NAMES = {
+    # Route names
+    "models",
+    "datasets",
+    "spaces",
+    "collections",
+    "admin",
+    "organizations",
+    "api",
+    "org",
+    "auth",
+    # Common system names
+    "settings",
+    "new",
+    "login",
+    "register",
+    "logout",
+    "docs",
+    "swagger",
+    "health",
+    "version",
+    # Special paths
+    "resolve",
+    "tree",
+    "blob",
+    "commit",
+    "commits",
+    "branch",
+    "branches",
+    "tag",
+    "tags",
+    "upload",
+    "edit",
+    # Admin paths
+    "fallback-sources",
+    "cache",
+    "stats",
+    "quota",
+}

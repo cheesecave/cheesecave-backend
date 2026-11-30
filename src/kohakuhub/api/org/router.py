@@ -19,9 +19,9 @@ from kohakuhub.db_operations import (
 )
 from kohakuhub.logger import get_logger
 from kohakuhub.api.fallback import with_user_fallback
-from kohakuhub.api.validation import RESERVED_NAMES
-from kohakuhub.auth.dependencies import get_current_user
-from kohakuhub.utils.names import account_name_problem, normalize_name
+from kohakuhub.auth.dependencies import get_current_user, get_optional_user
+from kohakuhub.auth.permissions import filter_readable_repositories
+from kohakuhub.utils.names import RESERVED_NAMES, account_name_problem, normalize_name
 
 # Error messages
 _ERR_ORG_NOT_FOUND = "Organization not found"
@@ -108,19 +108,21 @@ async def create_organization_endpoint(
     return {"success": True, "name": org.username}
 
 
-def _count_repos_by_type(namespace: str) -> dict[str, int]:
-    """Return repo counts in ``namespace`` grouped by type.
+def _count_repos_by_type(namespace: str, viewer: User | None = None) -> dict[str, int]:
+    """Return repo counts in ``namespace`` grouped by type, of the repositories ``viewer`` may read.
 
     Single ``GROUP BY repo_type`` SQL — replaces the frontend pattern of
     listing 1000 rows × 3 types per org card just to read ``.length``.
-    See issue #63.
+    See issue #63. Private repositories count only for who may read them: an
+    anonymous count of all of them told that a private repository exists (CC-SEC-06).
     """
     counts: dict[str, int] = {"model": 0, "dataset": 0, "space": 0}
     for row in (
-        Repository.select(
-            Repository.repo_type, fn.COUNT(Repository.id).alias("c")
+        filter_readable_repositories(
+            Repository.select(Repository.repo_type, fn.COUNT(Repository.id).alias("c")),
+            viewer,
+            namespace,
         )
-        .where(Repository.namespace == namespace)
         .group_by(Repository.repo_type)
         .dicts()
     ):
@@ -131,16 +133,18 @@ def _count_repos_by_type(namespace: str) -> dict[str, int]:
 
 @router.get("/{org_name}")
 @with_user_fallback("profile")
-async def get_organization_info(org_name: str, request: Request, fallback: bool = True):
+async def get_organization_info(
+    org_name: str,
+    request: Request,
+    fallback: bool = True,
+    user: User | None = Depends(get_optional_user),
+):
     """Get organization details.
 
     Includes a ``repo_count`` field grouped by repo type so the orgs grid
     page can render the per-card "X repos" badge without fan-out listing
-    (see issue #63). The count covers all repos in the namespace
-    (public + private); the orgs grid card is only rendered for orgs the
-    viewer is a member of, so private repos counting is fine. Public-only
-    surfaces should derive their own count via the privacy-filtered list
-    endpoints.
+    (see issue #63). The count covers the repos of the namespace the caller
+    may read: a member sees public + private, everybody else the public ones.
 
     Query params:
         fallback: Set to "false" to disable fallback to external sources (default: true)
@@ -152,7 +156,7 @@ async def get_organization_info(org_name: str, request: Request, fallback: bool 
         "name": org.username,
         "description": org.description,
         "created_at": org.created_at,
-        "repo_count": _count_repos_by_type(org_name),
+        "repo_count": _count_repos_by_type(org_name, user),
         "_source": "local",  # Tag local orgs
     }
 

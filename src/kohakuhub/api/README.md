@@ -305,7 +305,7 @@ PUT /api/{repo_type}s/{namespace}/{name}/settings         - Update repo settings
 
 **API Endpoints**:
 ```
-POST /api/validate/check-name  - Check name availability
+POST /api/validate/check-name  - Check name availability (signed in; a repository name is only compared with the repositories of a namespace the caller may create in)
 ```
 
 ### Admin Operations (`admin.py`)

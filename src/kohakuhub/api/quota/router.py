@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from kohakuhub.db import Repository, User
 from kohakuhub.db_operations import get_organization, get_user_organization
 from kohakuhub.logger import get_logger
+from kohakuhub.api.repo.utils.hf import hf_repo_not_found
 from kohakuhub.auth.dependencies import get_current_user, get_optional_user
 from kohakuhub.auth.permissions import (
     check_repo_read_permission,
@@ -404,9 +405,8 @@ async def get_repo_quota(
     )
 
     if not repo:
-        raise HTTPException(
-            404, detail={"error": f"Repository not found: {namespace}/{name}"}
-        )
+        # The answer of a private repository the caller may not see (CC-SEC-06)
+        return hf_repo_not_found(f"{namespace}/{name}", repo_type)
 
     # Check read permission
     check_repo_read_permission(repo, user)
@@ -464,9 +464,8 @@ async def update_repo_quota(
     )
 
     if not repo:
-        raise HTTPException(
-            404, detail={"error": f"Repository not found: {namespace}/{name}"}
-        )
+        # The answer of a private repository the caller may not see (CC-SEC-06)
+        return hf_repo_not_found(f"{namespace}/{name}", repo_type)
 
     # Check write permission
     check_repo_write_permission(repo, user)
@@ -525,9 +524,8 @@ async def recalculate_repo_storage(
     )
 
     if not repo:
-        raise HTTPException(
-            404, detail={"error": f"Repository not found: {namespace}/{name}"}
-        )
+        # The answer of a private repository the caller may not see (CC-SEC-06)
+        return hf_repo_not_found(f"{namespace}/{name}", repo_type)
 
     # Check write permission
     check_repo_write_permission(repo, user)

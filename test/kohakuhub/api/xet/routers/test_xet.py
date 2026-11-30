@@ -23,7 +23,10 @@ async def test_get_xet_read_token_returns_not_found_for_missing_repo(monkeypatch
     )
 
     assert response.status_code == 404
-    assert response.body == b'{"error":"Repository not found"}'
+    # the answer a private repository the caller may not see gets (CC-SEC-06)
+    assert response.body == b""
+    assert response.headers["X-Error-Code"] == "RepoNotFound"
+    assert response.headers["X-Error-Message"] == "Repository 'owner/repo' (model) not found"
 
 
 @pytest.mark.asyncio

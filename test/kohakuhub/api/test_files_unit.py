@@ -281,16 +281,17 @@ async def test_preupload_and_revision_cover_validation_quota_and_resolution_erro
     monkeypatch.setattr(files_api.cfg.app, "debug_log_payloads", True)
 
     monkeypatch.setattr(files_api, "get_repository", lambda repo_type, namespace, name: None)
-    with pytest.raises(HTTPException) as missing_repo:
-        await files_api.preupload(
-            files_api.RepoType.model,
-            "alice",
-            "demo",
-            "main",
-            _FakeRequest(body={"files": []}),
-            user=SimpleNamespace(username="alice"),
-        )
-    assert missing_repo.value.status_code == 404
+    missing_repo = await files_api.preupload(
+        files_api.RepoType.model,
+        "alice",
+        "demo",
+        "main",
+        _FakeRequest(body={"files": []}),
+        user=SimpleNamespace(username="alice"),
+    )
+    # the answer a private repository the caller may not see gets (CC-SEC-06)
+    assert missing_repo.status_code == 404
+    assert missing_repo.headers["X-Error-Code"] == files_api.HFErrorCode.REPO_NOT_FOUND
 
     monkeypatch.setattr(files_api, "get_repository", lambda repo_type, namespace, name: repo)
     with pytest.raises(HTTPException) as invalid_json:
@@ -526,10 +527,11 @@ async def test_metadata_and_resolve_routes_cover_storage_backend_fallback_and_xe
     monkeypatch.setattr(files_api.cfg.app, "base_url", "https://hub.example.com")
 
     monkeypatch.setattr(files_api, "get_repository", lambda repo_type, namespace, name: None)
-    with pytest.raises(HTTPException) as missing_repo:
-        await files_api._get_file_metadata("model", "alice", "demo", "main", "file.txt", None)
-    assert missing_repo.value.status_code == 404
-    assert missing_repo.value.headers["X-Error-Code"] == files_api.HFErrorCode.REPO_NOT_FOUND
+    missing_repo = await files_api._get_file_metadata("model", "alice", "demo", "main", "file.txt", None)
+    # a response, not an exception: the same answer, body included, as a private repository the caller may not see (CC-SEC-06)
+    assert missing_repo.status_code == 404
+    assert missing_repo.headers["X-Error-Code"] == files_api.HFErrorCode.REPO_NOT_FOUND
+    assert missing_repo.body == b""
 
     hidden_repo = SimpleNamespace(private=True)
     monkeypatch.setattr(files_api, "get_repository", lambda repo_type, namespace, name: hidden_repo)

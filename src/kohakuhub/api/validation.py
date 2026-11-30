@@ -2,55 +2,16 @@
 
 import re
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends, HTTPException
+from peewee import fn
 from pydantic import BaseModel
 
+from kohakuhub.auth.dependencies import get_current_user
+from kohakuhub.auth.permissions import check_namespace_permission
 from kohakuhub.db import Repository, User
-from kohakuhub.utils.names import normalize_name, repo_name_problem
+from kohakuhub.utils.names import RESERVED_NAMES, normalize_name, repo_name_problem  # noqa: F401 (re-exported)
 
 router = APIRouter()
-
-# Reserved names that cannot be used as usernames or organization names
-RESERVED_NAMES = {
-    # Route names
-    "models",
-    "datasets",
-    "spaces",
-    "collections",
-    "admin",
-    "organizations",
-    "api",
-    "org",
-    "auth",
-    # Common system names
-    "settings",
-    "new",
-    "login",
-    "register",
-    "logout",
-    "docs",
-    "swagger",
-    "health",
-    "version",
-    # Special paths
-    "resolve",
-    "tree",
-    "blob",
-    "commit",
-    "commits",
-    "branch",
-    "branches",
-    "tag",
-    "tags",
-    "upload",
-    "edit",
-    # Admin paths
-    "fallback-sources",
-    "cache",
-    "stats",
-    "quota",
-}
-
 
 class CheckNameRequest(BaseModel):
     """Request to check if name is available."""
@@ -70,15 +31,22 @@ class CheckNameResponse(BaseModel):
 
 
 @router.post("/api/validate/check-name")
-async def check_name_availability(req: CheckNameRequest) -> CheckNameResponse:
+async def check_name_availability(
+    req: CheckNameRequest, user: User = Depends(get_current_user)
+) -> CheckNameResponse:
     """Check if a username, organization name, or repository name is available.
 
     This endpoint checks for:
     - Exact matches
     - Normalized conflicts (e.g., 'My-Repo' conflicts with 'my_repo')
 
+    It needs a sign-in, and a repository name is only compared with the repositories of a namespace the caller may
+    create repositories in: for any other namespace the answer is one and the same whatever exists there, so the
+    check cannot be used to find out which private repositories exist or what they are called (CC-SEC-06).
+
     Args:
         req: Name check request
+        user: The signed-in caller
 
     Returns:
         Availability information
@@ -105,6 +73,18 @@ async def check_name_availability(req: CheckNameRequest) -> CheckNameResponse:
                 conflict_with=None,
                 message=f"Invalid repository name '{name[:100]}': {problem}",
             )
+        # What exists in a namespace is only told to someone who may create there (the same rule as creating or moving
+        # a repository): the answer is the same for every other namespace, existing or not, and every name in it.
+        try:
+            check_namespace_permission(req.namespace, user)
+        except HTTPException:
+            return CheckNameResponse(
+                available=False,
+                normalized_name=normalized,
+                conflict_with=None,
+                message=f"You cannot create repositories in '{req.namespace}'",
+            )
+
         # Check if repository exists with this name
         existing = Repository.get_or_none(
             (Repository.repo_type == req.type)
@@ -120,19 +100,24 @@ async def check_name_availability(req: CheckNameRequest) -> CheckNameResponse:
                 message=f"Repository {req.namespace}/{name} already exists",
             )
 
-        # Check for normalized conflicts
-        all_repos = Repository.select().where(
-            (Repository.repo_type == req.type) & (Repository.namespace == req.namespace)
+        # Check for normalized conflicts: one query in the database, not a pass over the namespace in Python
+        similar = (
+            Repository.select(Repository.name)
+            .where(
+                (Repository.repo_type == req.type)
+                & (Repository.namespace == req.namespace)
+                & (fn.LOWER(fn.REPLACE(fn.REPLACE(Repository.name, "-", ""), "_", "")) == normalized)
+            )
+            .order_by(Repository.name)
+            .first()
         )
-
-        for repo in all_repos:
-            if normalize_name(repo.name) == normalized:
-                return CheckNameResponse(
-                    available=False,
-                    normalized_name=normalized,
-                    conflict_with=f"{req.namespace}/{repo.name}",
-                    message=f"Repository name conflicts with existing repository: {repo.name} (case-insensitive)",
-                )
+        if similar:
+            return CheckNameResponse(
+                available=False,
+                normalized_name=normalized,
+                conflict_with=f"{req.namespace}/{similar.name}",
+                message=f"Repository name conflicts with existing repository: {similar.name} (case-insensitive)",
+            )
 
         return CheckNameResponse(
             available=True,
@@ -150,28 +135,22 @@ async def check_name_availability(req: CheckNameRequest) -> CheckNameResponse:
             message=f"Username {name} is already taken",
         )
 
-    # Check for normalized username conflicts
-    all_users = User.select()
-    for user in all_users:
-        if normalize_name(user.username) == normalized:
+    # Check for normalized conflicts. Users and organizations are one table and share the stored normalized_name
+    # column (indexed; registration and organization creation fill it in), so this is one lookup.
+    similar = User.get_or_none(User.normalized_name == normalized)
+    if similar:
+        if similar.is_org:
             return CheckNameResponse(
                 available=False,
                 normalized_name=normalized,
-                conflict_with=user.username,
-                message=f"Username conflicts with existing user: {user.username} (case-insensitive)",
+                conflict_with=similar.username,
+                message=f"Name conflicts with existing organization: {similar.username} (case-insensitive)",
             )
-
-    # Check organization name (now unified with User model using normalized_name for efficiency)
-    # Use User.normalized_name for O(1) lookup instead of O(n) loop
-    existing_org = User.get_or_none(
-        (User.normalized_name == normalized) & (User.is_org == True)
-    )
-    if existing_org:
         return CheckNameResponse(
             available=False,
             normalized_name=normalized,
-            conflict_with=existing_org.username,
-            message=f"Name conflicts with existing organization: {existing_org.username} (case-insensitive)",
+            conflict_with=similar.username,
+            message=f"Username conflicts with existing user: {similar.username} (case-insensitive)",
         )
 
     return CheckNameResponse(

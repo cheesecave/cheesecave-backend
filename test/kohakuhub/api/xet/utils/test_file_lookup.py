@@ -52,3 +52,33 @@ def test_check_file_read_permission_delegates_to_repo_permission(monkeypatch):
     file_lookup.check_file_read_permission(repo, user)
 
     assert seen == {"repo": repo, "user": user}
+
+
+def test_lookup_file_by_sha256_only_sees_the_repositories_the_caller_may_read(db_scope):
+    """A hash only a private repository holds is not found for whoever cannot read it, and not named (CC-SEC-06)."""
+    from kohakuhub.db import UserOrganization
+    from test.kohakuhub.support.factories import make_org
+
+    owner = make_user("owner")
+    acme = make_org("acme", admin=owner)
+    private = make_repo(acme, "secret", private=True)
+    make_file(private, "w.bin", "feed01")
+    outsider = make_user("outsider")
+    visitor = make_user("visitor")
+    UserOrganization.create(user=visitor, organization=acme, role="visitor")
+
+    for caller in (None, outsider):
+        with pytest.raises(HTTPException) as exc_info:
+            file_lookup.lookup_file_by_sha256("feed01", caller)
+        assert exc_info.value.status_code == 404
+        assert "secret" not in str(exc_info.value.detail)
+        assert "feed01" in exc_info.value.detail["error"]
+    for caller in (owner, visitor):
+        repo, _ = file_lookup.lookup_file_by_sha256("feed01", caller)
+        assert repo == private
+
+    # the same content in a public repository is found by everybody, and is the one answered
+    public = make_repo(make_user("other"), "open")
+    make_file(public, "w.bin", "feed01")
+    repo, _ = file_lookup.lookup_file_by_sha256("feed01", None)
+    assert repo == public

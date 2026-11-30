@@ -517,6 +517,30 @@ def build_aggregate_failure_response(
     return JSONResponse(status_code=status_code, content=body, headers=headers)
 
 
+def mask_repo_not_found(result, repo_type: str, namespace: str, name: str):
+    """The caller-visible answer when every source says "this repository does not exist" (CC-SEC-06).
+
+    A private repository the caller may not read is answered by the global handler: ``404`` + ``RepoNotFound``, an
+    empty body, and the chain is not asked. The aggregate answer of the chain for a name that exists nowhere used
+    to carry a JSON body listing the sources and an ``X-Source-Count`` header, so the two could be told apart and
+    anybody could find out which private repositories exist. This returns the very answer of the private case
+    (the same builder, the same message), so there is nothing left to compare.
+
+    Only the aggregate of the chain is replaced (it is the one carrying ``X-Source-Count``). Everything else a caller
+    can get stays: a hit, a gated repository, a disabled one, a missing file, an upstream failure. The chain, its trace
+    (``X-Chain-Trace`` for the chain tester) and the simulation in the admin portal are not changed.
+    """
+    from kohakuhub.api.repo.utils.hf import hf_repo_not_found
+
+    if (
+        getattr(result, "status_code", None) == 404
+        and result.headers.get("X-Error-Code") == "RepoNotFound"
+        and "X-Source-Count" in result.headers
+    ):
+        return hf_repo_not_found(f"{namespace}/{name}", repo_type)
+    return result
+
+
 def add_source_headers(
     response: httpx.Response, source_name: str, source_url: str
 ) -> dict:

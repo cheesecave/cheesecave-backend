@@ -29,7 +29,6 @@ from kohakuhub.db_operations import (
     update_user,
 )
 from kohakuhub.logger import get_logger
-from kohakuhub.api.validation import RESERVED_NAMES
 from kohakuhub.auth.dependencies import get_current_user
 from kohakuhub.auth.session import next_expiry, set_session_cookie
 from kohakuhub.auth.email import send_verification_email
@@ -41,7 +40,7 @@ from kohakuhub.auth.utils import (
     hash_token,
     verify_password,
 )
-from kohakuhub.utils.names import account_name_problem, normalize_name
+from kohakuhub.utils.names import RESERVED_NAMES, account_name_problem, normalize_name
 from kohakuhub.utils.datetime_utils import safe_isoformat
 from kohakuhub.password_policy import Password
 from kohakuhub.password_reset import find_valid, claim, iso, revoke_links

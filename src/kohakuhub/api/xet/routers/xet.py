@@ -13,6 +13,7 @@ from kohakuhub.config import cfg
 from kohakuhub.db import User
 from kohakuhub.db_operations import get_repository
 from kohakuhub.auth.dependencies import get_optional_user
+from kohakuhub.api.repo.utils.hf import hf_repo_not_found
 from kohakuhub.auth.permissions import check_repo_read_permission
 
 router = APIRouter()
@@ -44,7 +45,8 @@ async def get_xet_read_token(
     # Get repository
     repo_row = get_repository(repo_type, namespace, name)
     if not repo_row:
-        return JSONResponse(status_code=404, content={"error": "Repository not found"})
+        # The answer of a private repository the caller may not see (CC-SEC-06)
+        return hf_repo_not_found(f"{namespace}/{name}", repo_type)
 
     # Check read permission
     check_repo_read_permission(repo_row, user)
