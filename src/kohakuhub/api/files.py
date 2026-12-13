@@ -56,6 +56,7 @@ from kohakuhub.api.repo.utils.hf import (
     hf_siblings_json,
     repo_info_fields,
     hf_revision_not_found,
+    safe_header_value,
     hf_server_error,
     lakefs_error_to_http,
 )
@@ -436,7 +437,8 @@ def _resolve_error(status: int, code: str, message: str) -> HTTPException:
     return HTTPException(
         status_code=status,
         detail={"error": message},
-        headers={"X-Error-Code": code, "X-Error-Message": message},
+        # the message repeats the path or revision the user asked for: written so a header can hold it (#158)
+        headers={"X-Error-Code": code, "X-Error-Message": safe_header_value(message)},
     )
 
 

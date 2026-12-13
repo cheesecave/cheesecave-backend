@@ -76,6 +76,11 @@ class HFErrorCode:
     RANGE_NOT_SATISFIABLE = "RangeNotSatisfiable"
 
 
+def safe_header_value(value: str) -> str:
+    """A header value that can always be written (``_sanitize_header_value``): for messages that repeat user text."""
+    return _sanitize_header_value(value)
+
+
 def _sanitize_header_value(value: str) -> str:
     """Normalize header values so HTTP servers can emit them safely.
 
@@ -262,7 +267,7 @@ async def ensure_revision_in_history(client, repo, lakefs_repo: str, revision: s
         raise HTTPException(
             status_code=404,
             detail={"error": message},
-            headers={"X-Error-Code": HFErrorCode.REVISION_NOT_FOUND, "X-Error-Message": message},
+            headers={"X-Error-Code": HFErrorCode.REVISION_NOT_FOUND, "X-Error-Message": _sanitize_header_value(message)},
         )
 
 

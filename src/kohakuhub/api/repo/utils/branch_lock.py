@@ -32,6 +32,7 @@ from datetime import timedelta
 from fastapi import HTTPException
 from peewee import IntegrityError
 
+from kohakuhub.api.repo.utils.hf import safe_header_value
 from kohakuhub.db import BranchCommitLock, Repository, utcnow
 from kohakuhub.logger import get_logger
 
@@ -105,7 +106,7 @@ def _refusal(status: int, message: str) -> HTTPException:
     return HTTPException(
         status_code=status,
         detail={"error": message},
-        headers={"Retry-After": RETRY_AFTER, "X-Error-Message": message},
+        headers={"Retry-After": RETRY_AFTER, "X-Error-Message": safe_header_value(message)},
     )
 
 

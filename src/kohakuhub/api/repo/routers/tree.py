@@ -6,7 +6,6 @@ import weakref
 from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Literal
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, Query, Request
 from fastapi.responses import JSONResponse
@@ -31,6 +30,7 @@ from kohakuhub.utils.lakefs import (
     resolve_revision,
 )
 from kohakuhub.api.fallback import with_repo_fallback
+from kohakuhub.api.utils.paging import public_url
 from kohakuhub.api.repo.utils.hf import (
     git_blob_id,
     hf_bad_request,
@@ -168,7 +168,8 @@ def _build_public_link(
     query_params = dict(request.query_params)
     query_params["limit"] = str(limit)
     query_params["cursor"] = cursor
-    return f"{cfg.app.base_url.rstrip('/')}{request.url.path}?{urlencode(query_params)}"
+    # The directory may be any name a person typed: encoded once for the header (#158)
+    return public_url(request, query_params)
 
 
 def _build_file_record_map(

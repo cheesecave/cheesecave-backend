@@ -25,7 +25,10 @@ from kohakuhub.api import (
     validation,
 )
 from kohakuhub.api.ref_path import FullRefMiddleware
-from kohakuhub.api.repo.utils.hf import hf_repo_not_found
+from fastapi.exception_handlers import http_exception_handler
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from kohakuhub.api.repo.utils.hf import hf_repo_not_found, safe_header_value
 from kohakuhub.api.invitation import router as invitation
 from kohakuhub.auth import router as auth_router
 from kohakuhub.api.auth import external_tokens
@@ -171,6 +174,19 @@ async def _repo_read_denied_handler(request: Request, exc: RepoReadDeniedError):
     layer is hiding the repo.
     """
     return hf_repo_not_found(exc.repo_id, exc.repo_type)
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_exception_handler(request: Request, exc: StarletteHTTPException):
+    """FastAPI's own answer to an ``HTTPException``, with header values a header can hold (#158).
+
+    A message that repeats a path, a revision or a name the user typed may hold a character beyond Latin-1. The
+    places that build such messages write it as its escape; this is the last line, so that one that forgets is
+    still answered with its own status and not with a 500.
+    """
+    if exc.headers:
+        exc.headers = {name: safe_header_value(value) for name, value in exc.headers.items()}
+    return await http_exception_handler(request, exc)
+
 
 @app.exception_handler(GitProtocolError)
 async def _git_protocol_error_handler(request: Request, exc: GitProtocolError):
