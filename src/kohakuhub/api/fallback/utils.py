@@ -554,9 +554,12 @@ def add_source_headers(
     Returns:
         Dict of headers to add to the response
     """
+    from kohakuhub.api.repo.utils.hf import safe_header_value
+
+    # An administrator names a source as they like (CJK included): written so a header can hold it (#158)
     return {
-        "X-Source": source_name,
-        "X-Source-URL": source_url,
+        "X-Source": safe_header_value(source_name),
+        "X-Source-URL": safe_header_value(source_url),
         "X-Source-Status": str(response.status_code),
     }
 

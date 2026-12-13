@@ -84,10 +84,17 @@ def safe_header_value(value: str) -> str:
 def _sanitize_header_value(value: str) -> str:
     """Normalize header values so HTTP servers can emit them safely.
 
-    Whitespace is collapsed, and a character beyond Latin-1 (a header holds nothing else) is written
-    as its ``\\uXXXX`` escape: a name the user typed in a message must not turn the answer into a 500.
+    Whitespace is collapsed, a control character is written as its ``\\xNN`` escape (h11 refuses one in a
+    header when it sends the answer, after every handler ran: a 500, #158), and a character beyond Latin-1
+    (a header holds nothing else) as its ``\\uXXXX`` escape: a name the user typed in a message must not turn
+    the answer into a 500.
     """
-    return " ".join(str(value).split()).encode("latin-1", "backslashreplace").decode("latin-1")
+    collapsed = " ".join(str(value).split())
+    controls_escaped = _CONTROL_CHARACTER.sub(lambda match: f"\\x{ord(match.group()):02x}", collapsed)
+    return controls_escaped.encode("latin-1", "backslashreplace").decode("latin-1")
+
+
+_CONTROL_CHARACTER = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def hf_error_response(

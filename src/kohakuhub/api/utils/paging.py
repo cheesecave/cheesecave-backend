@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from urllib.parse import quote, unquote, urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import Request
 
@@ -18,7 +18,8 @@ def _encoded_path(request) -> str:
     into ``%253F``. ``raw_path`` is what the client sent, not normalised, and not under the public base URL.
     """
     scope = getattr(request, "scope", None)
-    path = scope["path"] if isinstance(scope, dict) and "path" in scope else unquote(request.url.path)
+    # (a request without a scope is a test double whose ``url.path`` is the decoded path already)
+    path = scope["path"] if isinstance(scope, dict) and "path" in scope else request.url.path
     return quote(path, safe="/")
 
 
