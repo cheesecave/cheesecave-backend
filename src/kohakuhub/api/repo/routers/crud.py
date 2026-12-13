@@ -45,6 +45,7 @@ from kohakuhub.api.repo.utils.hf import (
     hf_error_response,
     hf_repo_not_found,
     hf_server_error,
+    safe_header_value,
 )
 from kohakuhub import usage
 from kohakuhub.api.commit.routers.operations import commit_files
@@ -96,7 +97,7 @@ def _repo_exists_response(
         media_type="application/json",
         headers={
             "X-Error-Code": HFErrorCode.REPO_EXISTS,
-            "X-Error-Message": body_message,
+            "X-Error-Message": safe_header_value(body_message),
         },
     )
 

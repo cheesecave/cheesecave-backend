@@ -150,19 +150,13 @@ async def test_list_commits_sets_link_header_and_formatted_expand(monkeypatch, a
     client = _FakeClient()
     make_commit(repo, "good-1", author=alice)
 
-    class _RequestURL:
-        def __init__(self):
-            self.params = {}
+    from starlette.datastructures import QueryParams
 
-        def include_query_params(self, **kwargs):
-            merged = dict(self.params)
-            merged.update(kwargs)
-            query = "&".join(f"{key}={value}" for key, value in merged.items())
-            return f"https://hub.local/api/models/alice/demo/commits/main?{query}"
-
+    # the next page is the configured public URL with this request's path and query (#158)
+    monkeypatch.setattr(commit_history.cfg.app, "base_url", "https://hub.local")
     request = SimpleNamespace(
-        url=_RequestURL(),
-        query_params=SimpleNamespace(getlist=lambda key: ["formatted"] if key == "expand[]" else []),
+        scope={"path": "/api/models/alice/demo/commits/main"},
+        query_params=QueryParams("expand[]=formatted"),
     )
 
     monkeypatch.setattr(commit_history, "check_repo_read_permission", lambda repo, user: None)
@@ -193,7 +187,7 @@ async def test_list_commits_sets_link_header_and_formatted_expand(monkeypatch, a
 
     assert response.status_code == 200
     assert response.headers["link"] == (
-        '<https://hub.local/api/models/alice/demo/commits/main?after=cursor-2>; rel="next"'
+        '<https://hub.local/api/models/alice/demo/commits/main?expand%5B%5D=formatted&after=cursor-2>; rel="next"'
     )
     assert json.loads(response.body) == [
         {

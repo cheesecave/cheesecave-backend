@@ -25,12 +25,13 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import reduce
 from html import escape
-from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from peewee import JOIN, IntegrityError, Tuple, fn
 
+from kohakuhub.api.repo.utils.hf import safe_header_value
+from kohakuhub.api.utils.paging import public_url
 from kohakuhub.auth.dependencies import get_current_user, get_optional_user
 from kohakuhub.auth.permissions import repository_read_predicate
 from kohakuhub.config import cfg
@@ -68,7 +69,7 @@ def _err(status: int, message: str, headers: dict | None = None, **extra) -> JSO
     return JSONResponse(
         status_code=status,
         content={"error": message, **extra},
-        headers={"X-Error-Message": message[:300], **(headers or {})},
+        headers={"X-Error-Message": safe_header_value(message[:300]), **(headers or {})},
     )
 
 
@@ -719,7 +720,7 @@ async def list_collections(request: Request, user: User | None = Depends(get_opt
         if key is None:   # trending: the score is not a column of the row; read it back with the same window
             key = [_trending_score(last), last.updated_at.isoformat(), last.id]
         params = [(k, v) for k, v in q.multi_items() if k != "cursor"] + [("cursor", _encode_cursor(sort, key))]
-        headers["Link"] = f'<{_base_url()}{request.url.path}?{urlencode(params)}>; rel="next"'
+        headers["Link"] = f'<{public_url(request, params)}>; rel="next"'
     return JSONResponse(body, headers=headers)
 
 

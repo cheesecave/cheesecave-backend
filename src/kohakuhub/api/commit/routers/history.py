@@ -21,6 +21,7 @@ from kohakuhub.utils.lakefs import resolve_lakefs_repo, resolve_revision
 from kohakuhub.utils.commit_id import hub_metadata, hub_oid, hub_oids
 from kohakuhub.api.commit.availability import mark_lfs_statuses
 from kohakuhub.api.commit.count import count_commit_history
+from kohakuhub.api.utils.paging import public_url
 from kohakuhub.api.repo.utils.hf import (
     ensure_revision_in_history,
     format_hf_datetime,
@@ -32,6 +33,13 @@ from kohakuhub.api.repo.utils.hf import (
 
 logger = get_logger("COMMITS")
 router = APIRouter()
+
+
+def _next_page_link(request: Request, after: str) -> str:
+    """The next page of a commit listing: the public URL (not the ``Host`` header), the path encoded once (#158)."""
+    kept = [(n, v) for n, v in request.query_params.multi_items() if n != "after"]
+    kept.append(("after", after))
+    return public_url(request, kept)
 
 
 def _no_such_commit(error: Exception) -> bool:
@@ -217,8 +225,7 @@ async def list_commits(
         headers = {}
         next_cursor = pagination.get("next_offset") if pagination.get("has_more") else None
         if pagination.get("has_more") and next_cursor and request is not None:
-            next_url = str(request.url.include_query_params(after=next_cursor))
-            headers["Link"] = f"<{next_url}>; rel=\"next\""
+            headers["Link"] = f"<{_next_page_link(request, next_cursor)}>; rel=\"next\""
 
         include_formatted = (
             request is not None and "formatted" in request.query_params.getlist("expand[]")

@@ -47,6 +47,7 @@ from kohakuhub.api.repo.utils.hf import (
     ensure_revision_in_history,
     hf_repo_not_found,
     lakefs_error_to_http,
+    safe_header_value,
 )
 
 logger = get_logger("FILE")
@@ -818,7 +819,7 @@ def _bad_path(message: str, path: str) -> HTTPException:
         400,
         detail={"error": f"{message}: {path[:100]}..."},
         # A header holds Latin-1 only: the path stays in the body
-        headers={"X-Error-Code": HFErrorCode.BAD_REQUEST, "X-Error-Message": message},
+        headers={"X-Error-Code": HFErrorCode.BAD_REQUEST, "X-Error-Message": safe_header_value(message)},
     )
 
 
@@ -1205,7 +1206,7 @@ def _revision_not_found(repo_id: str, branch: str) -> HTTPException:
     return HTTPException(
         status_code=404,
         detail={"error": message},
-        headers={"X-Error-Code": HFErrorCode.REVISION_NOT_FOUND, "X-Error-Message": message},
+        headers={"X-Error-Code": HFErrorCode.REVISION_NOT_FOUND, "X-Error-Message": safe_header_value(message)},
     )
 
 
