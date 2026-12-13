@@ -102,7 +102,8 @@ def test_every_error_message_header_can_be_written():
         collections._err(400, f"Bad title {text}"),
         crud._repo_exists_response("model", "owner/demo", message=f"Repository {text} already exists"),
     ]
-    for response in filter(None, responses):
+    assert all(response is not None for response in responses)
+    for response in responses:
         headers = response.headers if isinstance(response, HTTPException) else dict(response.headers)
         message = headers.get("X-Error-Message") or headers.get("x-error-message")
         assert message is not None
@@ -135,3 +136,41 @@ async def test_any_http_exception_keeps_its_status_with_unwritable_header_text()
     assert response.status_code == 404
     assert dict(response.headers)["x-error-message"] == "\\u65e0\\u6b64\\u6587\\u4ef6 \\U0001f642"
     assert dict(response.headers)["x-error-code"] == "EntryNotFound"
+
+
+def test_a_control_character_is_escaped_too():
+    """h11 refuses a header value with a NUL or another control character at send time, after every handler: a 500."""
+    from kohakuhub.api.repo.utils.hf import safe_header_value
+
+    value = safe_header_value("Entry 'a\x00b\x01c\x7fd 小' not found")
+    _latin1(value)
+    assert not any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value), value
+    assert value == "Entry 'a\\x00b\\x01c\\x7fd \\u5c0f' not found"
+
+
+def test_a_fallback_source_named_in_cjk_can_be_attributed():
+    """``X-Source`` and ``X-Source-URL`` carry the name and URL an administrator gave a fallback source."""
+    from types import SimpleNamespace
+
+    from kohakuhub.api.fallback.utils import add_source_headers
+
+    headers = add_source_headers(SimpleNamespace(status_code=200), "镜像源", "https://mirror.example/镜像")
+    for value in headers.values():
+        _latin1(value)
+    assert headers["X-Source"] == "\\u955c\\u50cf\\u6e90"
+
+
+async def test_the_http_exception_handler_is_the_one_the_app_uses(app, client):
+    """Not only the function: the application answers an ``HTTPException`` with raw text through it."""
+    from fastapi.routing import APIRoute
+
+    async def raises():
+        raise HTTPException(404, detail={"error": "无"}, headers={"X-Error-Message": "无此文件 🙂", "X-Error-Code": "EntryNotFound"})
+
+    app.add_api_route("/__test__/raw-header-text", raises, methods=["GET"])
+    try:
+        response = await client.get("/__test__/raw-header-text")
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if not (isinstance(r, APIRoute) and r.path == "/__test__/raw-header-text")]
+    assert response.status_code == 404
+    assert response.headers["x-error-message"] == "\\u65e0\\u6b64\\u6587\\u4ef6 \\U0001f642"

@@ -110,6 +110,9 @@ async def test_huggingface_hub_lists_every_odd_directory_recursively_with_detail
         ("a CJK revision, resolve", "HEAD", "/datasets/{repo}/resolve/" + quote("主分支") + "/README.md", {404}),
         ("a CJK revision, commits", "GET", "/api/datasets/{repo}/commits/" + quote("主分支"), {404}),
         ("a CJK revision, paths-info", "POST", "/api/datasets/{repo}/paths-info/" + quote("主分支"), {404}),
+        # h11 refuses a control character in a header at send time (a 500 that no handler sees)
+        ("a NUL in a file name", "HEAD", "/datasets/{repo}/resolve/main/a%00b.txt", {400, 404}),
+        ("a NUL in a revision", "HEAD", "/datasets/{repo}/resolve/a%00b/README.md", {400, 404}),
     ],
 )
 async def test_a_cjk_name_never_makes_a_500(unusual, label, method, path, expected):
