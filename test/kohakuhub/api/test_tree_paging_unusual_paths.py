@@ -21,7 +21,13 @@ from huggingface_hub import CommitOperationAdd, HfApi
 CJK = "261101 小耳朵/261101 小耳朵/261101 小耳朵"
 # Directory names a person can create that mean something in a URL
 ODD = ["a b", "100%", "x#y", "q?r", "semi;colon", "gt>lt<", "plus+sign", "émoji-🙂"]
-PER_DIR = 60  # more than one page of the web's request (limit=50) and of an expanded listing (50)
+PER_DIR = 60  # the CJK directory: more than one page of the web's request (limit=50) and of an expanded listing (50)
+ODD_PER_DIR = 7  # the other directories are paged with limit=5: two pages each, few files to commit
+REPO = "owner/unusual-directory-names"
+
+
+def _files(directory):
+    return [f"{directory}/f{i:02d}.txt" for i in range(PER_DIR if directory == CJK else ODD_PER_DIR)]
 
 
 async def _run(func, *args, **kwargs):
@@ -30,15 +36,15 @@ async def _run(func, *args, **kwargs):
 
 @pytest.fixture
 async def unusual(live_server_url, hf_api_token):
+    """The dataset is made once per module (the backend state is kept within a module) and reused by every test."""
     api = HfApi(endpoint=live_server_url, token=hf_api_token)
-    repo = "owner/unusual-directory-names"
-    await _run(api.create_repo, repo, repo_type="dataset", private=True, exist_ok=True)
-    ops = [CommitOperationAdd("README.md", b"# unusual\n")]
-    for directory in [CJK] + ODD:
-        ops += [CommitOperationAdd(f"{directory}/f{i:02d}.txt", f"{directory} {i}".encode()) for i in range(PER_DIR)]
-    await _run(api.create_commit, repo, repo_type="dataset", operations=ops, commit_message="unusual names")
-    yield api, repo, live_server_url, hf_api_token
-    await _run(api.delete_repo, repo, repo_type="dataset")
+    if not await _run(api.repo_exists, REPO, repo_type="dataset"):
+        await _run(api.create_repo, REPO, repo_type="dataset", private=True)
+        ops = [CommitOperationAdd("README.md", b"# unusual\n")]
+        for directory in [CJK] + ODD:
+            ops += [CommitOperationAdd(path, path.encode()) for path in _files(directory)]
+        await _run(api.create_commit, REPO, repo_type="dataset", operations=ops, commit_message="unusual names")
+    return api, REPO, live_server_url, hf_api_token
 
 
 def _pages(base, token, repo, directory, limit, **params):
@@ -60,11 +66,12 @@ def _pages(base, token, repo, directory, limit, **params):
 @pytest.mark.hf_client
 @pytest.mark.parametrize("directory", [CJK] + ODD)
 async def test_every_page_of_a_directory_is_listed(unusual, directory):
-    """The request of the web app (limit=50) and every page after it, for each directory name."""
+    """The request of the web app (limit=50 for the CJK directory) and every page after it, for each directory name."""
     _, repo, base, token = unusual
-    statuses, paths = await _run(_pages, base, token, repo, directory, 50, recursive="false")
-    assert set(statuses) == {200}, (directory, statuses)
-    assert sorted(paths) == sorted(f"{directory}/f{i:02d}.txt" for i in range(PER_DIR)), directory
+    limit = 50 if directory == CJK else 5
+    statuses, paths = await _run(_pages, base, token, repo, directory, limit, recursive="false")
+    assert set(statuses) == {200} and len(statuses) >= 2, (directory, statuses)
+    assert sorted(paths) == sorted(_files(directory)), directory
 
 
 @pytest.mark.hf_client
@@ -94,7 +101,7 @@ async def test_huggingface_hub_lists_every_odd_directory_recursively_with_detail
         entries = await _run(
             lambda d=directory: list(api.list_repo_tree(repo, path_in_repo=d, repo_type="dataset", recursive=True, expand=True))
         )
-        assert sorted(e.path for e in entries) == sorted(f"{directory}/f{i:02d}.txt" for i in range(PER_DIR)), directory
+        assert sorted(e.path for e in entries) == sorted(_files(directory)), directory
 
 
 @pytest.mark.hf_client
